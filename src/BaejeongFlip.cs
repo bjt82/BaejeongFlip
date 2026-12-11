@@ -17,19 +17,23 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("배정고등학교 플립시계 화면보호기")]
 [assembly: AssemblyProduct("배정플립")]
 [assembly: AssemblyCompany("배정고등학교 교육연구부")]
-[assembly: AssemblyVersion("1.5.4.0")]
-[assembly: AssemblyFileVersion("1.5.4.0")]
-[assembly: AssemblyInformationalVersion("1.5.4")]
+[assembly: AssemblyVersion("1.5.5.0")]
+[assembly: AssemblyFileVersion("1.5.5.0")]
+[assembly: AssemblyInformationalVersion("1.5.5")]
 
 namespace BaejeongFlip
 {
     // ───────────────────────── 설정 ─────────────────────────
     class Settings
     {
-        public const string AppName = "배정플립", Version = "1.5.4";
+        public const string AppName = "배정플립", Version = "1.5.5";
         const string Key = @"Software\BaejeongFlip";
         const string OldKey = @"Software\FlipClockSaver";     // 이름을 바꾸기 전(플립시계) 설정 위치
         public bool H24 = true, ShowSeconds = false, ShowDate = true;
+        // 급식 알레르기: 0 표시 안 함(기본), 1 번호, 2 이름, 3 끼니 요약 줄, 4 내 알레르기만. AllergyMine = 내 알레르기 번호들 ("2,9")
+        public int AllergyMode = 0;
+        public string AllergyMine = "";
+        public static readonly string[] AllergyNames = { "", "난류", "우유", "메밀", "땅콩", "대두", "밀", "고등어", "게", "새우", "돼지고기", "복숭아", "토마토", "아황산류", "호두", "닭고기", "쇠고기", "오징어", "조개류", "잣" };
         public bool ShowUpdateNotice = true;          // 새 버전이 있으면 모서리 문구와 설정 창에 알림 (하루 한 번 확인)
         public string LeftText = "배정고등학교", RightText = "교육연구부";
         // 학교 정보 (NEIS)
@@ -70,6 +74,8 @@ namespace BaejeongFlip
                         s.ShowSeconds = B(k, "ShowSeconds", s.ShowSeconds);
                         s.ShowDate = B(k, "ShowDate", s.ShowDate);
                         s.ShowUpdateNotice = B(k, "ShowUpdateNotice", s.ShowUpdateNotice);
+                        s.AllergyMode = Math.Max(0, Math.Min(4, I(k, "AllergyMode", s.AllergyMode)));
+                        s.AllergyMine = S(k, "AllergyMine", s.AllergyMine);
                         s.LeftText = S(k, "LeftText", s.LeftText);
                         s.RightText = S(k, "RightText", s.RightText);
                         s.ShowSchedule = B(k, "ShowSchedule", s.ShowSchedule);
@@ -209,6 +215,8 @@ namespace BaejeongFlip
                     k.SetValue("ShowSeconds", ShowSeconds ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("ShowDate", ShowDate ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("ShowUpdateNotice", ShowUpdateNotice ? 1 : 0, RegistryValueKind.DWord);
+                    k.SetValue("AllergyMode", AllergyMode, RegistryValueKind.DWord);
+                    k.SetValue("AllergyMine", AllergyMine ?? "", RegistryValueKind.String);
                     k.SetValue("LeftText", LeftText ?? "", RegistryValueKind.String);
                     k.SetValue("RightText", RightText ?? "", RegistryValueKind.String);
                     k.SetValue("ShowSchedule", ShowSchedule ? 1 : 0, RegistryValueKind.DWord);
@@ -590,6 +598,7 @@ namespace BaejeongFlip
             public List<string> MealMenu;                              // 첫 끼 (있는지 확인용)
             public List<string> MealLabels = new List<string>();       // 번갈아 보여 줄 끼니들 (점심 ↔ 저녁)
             public List<List<string>> MealMenus = new List<List<string>>();
+            public List<string> MealNotes = new List<string>();        // 끼니마다 메뉴 아래 작은 한 줄 (알레르기 요약), 없으면 null
         }
 
         static DateTime Ymd(string s)
@@ -683,11 +692,17 @@ namespace BaejeongFlip
                 Action<string, MealDay> add = (kind, m) =>
                 {
                     v.MealLabels.Add("오늘 " + kind);
-                    v.MealMenus.Add(m != null && m.Menu != null && m.Menu.Count > 0 ? m.Menu : new List<string> { "없음" });
+                    if (m != null && m.Menu != null && m.Menu.Count > 0)
+                    {
+                        string note;
+                        v.MealMenus.Add(DecorateMenu(m, out note));
+                        v.MealNotes.Add(note);
+                    }
+                    else { v.MealMenus.Add(new List<string> { "없음" }); v.MealNotes.Add(null); }
                 };
                 if (lunch == null && dinner == null)
                 {
-                    v.MealLabels.Add("오늘 급식"); v.MealMenus.Add(new List<string> { "없음" });
+                    v.MealLabels.Add("오늘 급식"); v.MealMenus.Add(new List<string> { "없음" }); v.MealNotes.Add(null);
                 }
                 else
                 {
@@ -699,15 +714,143 @@ namespace BaejeongFlip
             return v;
         }
 
+        // ── 꾸밈 글자: 글 안에 표시 문자를 넣어 일부만 작게·다른 색으로 그린다 (급식 알레르기 표시용) ──
+        //  \u0001 작은 글씨(주황)  \u0002 작은 글씨(경고색)  \u0003 위첨자(주황)  \u0004 위첨자(경고색)  \u0005 끝
+        const float SubScale = 0.72f;
+        static readonly Color WarnColor = Color.FromArgb(255, 112, 88);
+
+        struct Seg { public string T; public int Style; }
+
+        static bool HasMarks(string t)
+        {
+            if (t == null) return false;
+            for (int i = 0; i < t.Length; i++) if (t[i] >= '\u0001' && t[i] <= '\u0005') return true;
+            return false;
+        }
+
+        static string StripMarks(string t)
+        {
+            if (!HasMarks(t)) return t;
+            var sb = new System.Text.StringBuilder();
+            foreach (char ch in t) if (ch < '\u0001' || ch > '\u0005') sb.Append(ch);
+            return sb.ToString();
+        }
+
+        static List<Seg> Segs(string t)
+        {
+            var res = new List<Seg>(); var sb = new System.Text.StringBuilder(); int style = 0;
+            Action flush = () => { if (sb.Length > 0) { res.Add(new Seg { T = sb.ToString(), Style = style }); sb.Length = 0; } };
+            foreach (char ch in t)
+            {
+                if (ch >= '\u0001' && ch <= '\u0004') { flush(); style = ch; }
+                else if (ch == '\u0005') { flush(); style = 0; }
+                else sb.Append(ch);
+            }
+            flush();
+            return res;
+        }
+
+        static string Mark(int style, string text) { return (char)style + text + '\u0005'; }
+
+        // 급식 메뉴 한 끼를 알레르기 설정에 맞게 꾸민다. note: 메뉴 아래 작은 요약 줄(없으면 null)
+        List<string> DecorateMenu(MealDay m, out string note)
+        {
+            note = null;
+            int mode = Cfg.AllergyMode;
+            var mine = new HashSet<int>();
+            foreach (var part in (Cfg.AllergyMine ?? "").Split(','))
+            {
+                int n; if (int.TryParse(part.Trim(), out n) && n >= 1 && n <= 19) mine.Add(n);
+            }
+            var res = new List<string>();
+            var all = new SortedDictionary<int, bool>();
+            for (int i = 0; i < m.Menu.Count; i++)
+            {
+                string name = m.Menu[i];
+                var codes = new List<int>();
+                if (mode != 0 && m.Allergy != null && i < m.Allergy.Count && !string.IsNullOrEmpty(m.Allergy[i]))
+                    foreach (var c in m.Allergy[i].Split('.')) { int n; if (int.TryParse(c, out n) && n >= 1 && n <= 19) codes.Add(n); }
+                foreach (var c in codes) all[c] = true;
+                string dec = name;
+                if (codes.Count > 0)
+                {
+                    if (mode == 1)
+                    {
+                        for (int k = 0; k < codes.Count; k++)
+                        {
+                            dec += Mark(mine.Contains(codes[k]) ? 4 : 3, codes[k].ToString());
+                            if (k < codes.Count - 1) dec += Mark(3, ",");
+                        }
+                    }
+                    else if (mode == 2)
+                    {
+                        dec += Mark(1, "(");
+                        for (int k = 0; k < codes.Count; k++)
+                        {
+                            dec += Mark(mine.Contains(codes[k]) ? 2 : 1, Settings.AllergyNames[codes[k]]);
+                            if (k < codes.Count - 1) dec += Mark(1, "·");
+                        }
+                        dec += Mark(1, ")");
+                    }
+                    else if (mode == 4)
+                    {
+                        var hit = codes.FindAll(c => mine.Contains(c));
+                        if (hit.Count > 0)
+                            dec += Mark(2, "(" + string.Join("·", hit.ConvertAll(c => Settings.AllergyNames[c]).ToArray()) + ")");
+                    }
+                }
+                res.Add(dec);
+            }
+            if (mode == 3 && all.Count > 0)
+            {
+                var sb = new System.Text.StringBuilder(Mark(1, "알레르기 유발:"));
+                int k = 0;
+                foreach (var kv in all)
+                {
+                    sb.Append(Mark(mine.Contains(kv.Key) ? 2 : 1, Settings.AllergyNames[kv.Key]));
+                    if (++k < all.Count) sb.Append(Mark(1, "·"));
+                }
+                note = sb.ToString();
+            }
+            return res;
+        }
+
+        // 꾸밈 글자 조각들의 가로 간격 (본문 글자 뒤에 처음 붙는 작은 글씨만 살짝 띄움)
+        static float SegGap(int prevStyle, int style, float size)
+        {
+            if (style == 0) return 0f;
+            if (prevStyle == 0) return size * (style <= 2 ? 0.14f : 0.06f);   // 본문 글자 바로 뒤
+            return size * (style <= 2 ? 0.08f : 0.05f);                          // 작은 글씨끼리 (글자 둘레의 빈칸은 폭에 잡히지 않아 따로 띄움)
+        }
+
+        // 글자 조각의 앞뒤 빈칸은 글자 폭에 잡히지 않으므로, 빈칸 수만큼 따로 띄운다
+        static float SpaceW(string t, bool lead, float size)
+        {
+            int n = 0;
+            if (lead) { while (n < t.Length && t[n] == ' ') n++; }
+            else { while (n < t.Length && t[t.Length - 1 - n] == ' ') n++; }
+            return n * size * 0.30f;
+        }
+
         float Measure(string kind, string text, float size)
         {
             if (string.IsNullOrEmpty(text)) return 0;
-            return TextPath(kind, text, size).GetBounds().Width;
+            if (!HasMarks(text)) return TextPath(kind, text, size).GetBounds().Width;
+            float w = 0; int prev = 0;
+            foreach (var sg in Segs(text))
+            {
+                string t = sg.T.Trim();
+                w += SegGap(prev, sg.Style, size) + SpaceW(sg.T, true, size) + SpaceW(sg.T, false, size);
+                if (t.Length > 0) w += TextPath(kind, t, sg.Style == 0 ? size : size * SubScale).GetBounds().Width;
+                prev = sg.Style;
+            }
+            return w;
         }
 
         string Fit(string kind, string text, float size, float maxW)
         {
             if (string.IsNullOrEmpty(text) || Measure(kind, text, size) <= maxW) return text;
+            text = StripMarks(text);                                  // 줄여야 할 때는 꾸밈 없이 자른다
             int lo = 0, hi = text.Length;
             while (lo < hi)
             {
@@ -720,6 +863,27 @@ namespace BaejeongFlip
         float DrawText(Graphics g, string kind, string text, float size, Color c, float x, float yc)
         {
             if (string.IsNullOrEmpty(text)) return 0;
+            if (HasMarks(text))
+            {
+                float cx0 = x; int prev = 0;
+                foreach (var sg in Segs(text))
+                {
+                    cx0 += SegGap(prev, sg.Style, size) + SpaceW(sg.T, true, size);
+                    string tt = sg.T.Trim();
+                    if (tt.Length == 0) { cx0 += SpaceW(sg.T, false, size); prev = sg.Style; continue; }
+                    float ss = sg.Style == 0 ? size : size * SubScale;
+                    var sp = TextPath(kind, tt, ss);
+                    float sw = sp.GetBounds().Width;
+                    Color sc = sg.Style == 0 ? c : Color.FromArgb(c.A, (sg.Style == 2 || sg.Style == 4) ? WarnColor : Accent);
+                    float dy = sg.Style >= 3 ? -size * 0.30f : (sg.Style > 0 ? size * 0.03f : 0f);
+                    var st0 = g.Save();
+                    g.TranslateTransform(cx0 + sw / 2f, yc + dy);
+                    using (var b = new SolidBrush(sc)) g.FillPath(b, sp);
+                    g.Restore(st0);
+                    cx0 += sw + SpaceW(sg.T, false, size); prev = sg.Style;
+                }
+                return cx0 - x;
+            }
             var p = TextPath(kind, text, size);
             float bw = p.GetBounds().Width;
             var st = g.Save();
@@ -965,9 +1129,12 @@ namespace BaejeongFlip
         {
             float s = dh * 0.27f, widest = 0, chipMax = 0;
             for (int k = 0; k < v.MealMenus.Count; k++) chipMax = Math.Max(chipMax, ChipWidth(v.MealLabels[k], s));
-            foreach (var menu in v.MealMenus)
-                foreach (var line in SplitMealN(menu, s, lines))
+            for (int k = 0; k < v.MealMenus.Count; k++)
+            {
+                foreach (var line in SplitMealN(v.MealMenus[k], s, lines))
                     widest = Math.Max(widest, Measure("info", string.Join(" · ", line.ToArray()), s));
+                if (k < v.MealNotes.Count && v.MealNotes[k] != null) widest = Math.Max(widest, Measure("info", v.MealNotes[k], s));
+            }
             return chipMax + s * 0.7f + widest;
         }
 
@@ -1102,33 +1269,34 @@ namespace BaejeongFlip
             const float LineK = 1.45f;                       // 줄 높이 = 글자 크기 × 1.45
             int lines = 1; float s = 0, dh = 0;
             // 글자를 조금(22%까지)만 줄이면 한 줄에 들어갈 때는 한 줄을 유지
-            s = Math.Min(maxS, bandH / LineK); dh = s / 0.27f;
+            int note = AnyNote(v) ? 1 : 0;                   // 알레르기 요약 줄이 있으면 한 줄 더
+            s = Math.Min(maxS, bandH / ((1 + note) * LineK)); dh = s / 0.27f;
             float need1 = MealWidth(v, dh, 1);
             if (need1 > availW && availW / need1 >= 0.78f)
             {
                 dh *= availW / need1; s = dh * 0.27f;
                 float lh = s * LineK;
                 mealLinesForced = 1; mealLineK = LineK;
-                DrawMealBand(g, v, cx, top + (bandH - lh) / 2f, dh, availW / 0.86f, now);
+                DrawMealBand(g, v, cx, top + (bandH - (1 + note) * lh) / 2f, dh, availW / 0.86f, now);
                 mealLinesForced = 0; mealLineK = 2.2f;
                 return;
             }
             for (lines = 1; lines <= maxLines; lines++)
             {
-                s = Math.Min(maxS, bandH / (lines * LineK));
+                s = Math.Min(maxS, bandH / ((lines + note) * LineK));
                 dh = s / 0.27f;
                 if (MealWidth(v, dh, lines) <= availW) break;
             }
             if (lines > maxLines)                             // 줄을 최대로 늘려도 안 들어가면 글자를 줄임
             {
                 lines = maxLines;
-                s = Math.Min(maxS, bandH / (lines * LineK)); dh = s / 0.27f;
+                s = Math.Min(maxS, bandH / ((lines + note) * LineK)); dh = s / 0.27f;
                 dh *= availW / MealWidth(v, dh, lines);
             }
             s = dh * 0.27f;
             float lineH = s * LineK;
             mealLinesForced = lines; mealLineK = LineK;
-            DrawMealBand(g, v, cx, top + (bandH - lines * lineH) / 2f, dh, availW / 0.86f, now);
+            DrawMealBand(g, v, cx, top + (bandH - (lines + note) * lineH) / 2f, dh, availW / 0.86f, now);
             mealLinesForced = 0; mealLineK = 2.2f;
         }
 
@@ -1267,12 +1435,15 @@ namespace BaejeongFlip
             return new[] { menu.GetRange(0, best), menu.GetRange(best, menu.Count - best) };
         }
 
+        static bool HasNote(InfoView v, int k) { return k < v.MealNotes.Count && v.MealNotes[k] != null; }
+        static bool AnyNote(InfoView v) { for (int k = 0; k < v.MealNotes.Count; k++) if (v.MealNotes[k] != null) return true; return false; }
+
         int MealLineCount(InfoView v, float dh, float W)
         {
             float s = dh * 0.27f;
             int n = 1;
             for (int i = 0; i < v.MealMenus.Count; i++)
-                n = Math.Max(n, SplitMeal(v.MealMenus[i], s, W * 0.86f, ChipWidth(v.MealLabels[i], s)).Length);
+                n = Math.Max(n, SplitMeal(v.MealMenus[i], s, W * 0.86f, ChipWidth(v.MealLabels[i], s)).Length + (HasNote(v, i) ? 1 : 0));
             return n;
         }
 
@@ -1290,12 +1461,13 @@ namespace BaejeongFlip
             {
                 var lines = SplitMeal(v.MealMenus[k], s, maxW, chipMax);
                 texts[k] = new string[lines.Length];
-                maxLines = Math.Max(maxLines, lines.Length);
+                maxLines = Math.Max(maxLines, lines.Length + (HasNote(v, k) ? 1 : 0));
                 for (int i = 0; i < lines.Length; i++)
                 {
                     texts[k][i] = Fit("info", string.Join(sepT, lines[i].ToArray()), s, maxW - chipMax - gap);
                     widest = Math.Max(widest, Measure("info", texts[k][i], s));
                 }
+                if (HasNote(v, k)) widest = Math.Max(widest, Measure("info", Fit("info", v.MealNotes[k], s, maxW - chipMax - gap), s));
             }
             float x = cx - (chipMax + gap + widest) / 2f;
             float y = top + lineH / 2f;
@@ -1318,6 +1490,8 @@ namespace BaejeongFlip
             var col = Color.FromArgb((int)(255 * (0.3f + 0.7f * sY)), InfoText);
             for (int i = 0; i < texts[show].Length; i++)
                 DrawText(g, "info", texts[show][i], s, col, x + chipMax + gap, y + i * lineH);
+            if (HasNote(v, show))
+                DrawText(g, "info", Fit("info", v.MealNotes[show], s, maxW - chipMax - gap), s, col, x + chipMax + gap, y + texts[show].Length * lineH);
             g.Restore(st);
         }
 
@@ -1784,6 +1958,8 @@ namespace BaejeongFlip
     class ConfigForm : Form
     {
         CheckBox c24, cSec, cDate, cSched, cMeal, cWeather, cNotice;
+        RadioButton[] rAllergy = new RadioButton[5];
+        CheckBox[] cMine = new CheckBox[20];
         TextBox tL, tR, tNeis, tAtpt, tSchool, tKma, tLat, tLon;
         Label lNeisState, lKmaState;
         RadioButton rPhoto;
@@ -1843,6 +2019,28 @@ namespace BaejeongFlip
             var gCorner = new GroupBox { Text = "모서리 문구 (10분마다 자리 이동, 비우면 숨김)", Left = 12, Top = 110, Width = 496, Height = 62 };
             gCorner.Controls.AddRange(new Control[] {
                 L("학교", 16, 26), tL = T(cfg.LeftText, 60, 26, 170), L("부서", 250, 26), tR = T(cfg.RightText, 294, 26, 186) });
+
+            // 급식 알레르기 표시 (기본: 표시 안 함)
+            var gAl = new GroupBox { Text = "급식 알레르기 표시 (기본: 표시 안 함)", Left = 12, Top = 180, Width = 496, Height = 232 };
+            string[] alNames = { "표시 안 함", "번호", "이름", "끼니 요약 줄", "내 알레르기만" };
+            int[] alX = { 16, 112, 176, 240, 360 }, alW = { 92, 62, 62, 116, 124 };
+            for (int ai = 0; ai < 5; ai++)
+            {
+                rAllergy[ai] = new RadioButton { Text = alNames[ai], Left = alX[ai], Top = 22, Width = alW[ai], Height = 24, Checked = cfg.AllergyMode == ai };
+                gAl.Controls.Add(rAllergy[ai]);
+            }
+            gAl.Controls.Add(new Label { Text = "내 알레르기: 고른 항목은 붉게 강조됩니다.", Left = 16, Top = 52, Width = 470, Height = 18, ForeColor = SystemColors.GrayText });
+            gAl.Controls.Add(new Label { Text = "\"내 알레르기만\"은 고른 항목이 든 메뉴에만 이름을 표시합니다.", Left = 16, Top = 68, Width = 470, Height = 18, ForeColor = SystemColors.GrayText });
+            var mineSet = new HashSet<int>();
+            foreach (var part in (cfg.AllergyMine ?? "").Split(',')) { int mn; if (int.TryParse(part.Trim(), out mn) && mn >= 1 && mn <= 19) mineSet.Add(mn); }
+            for (int ai = 1; ai <= 19; ai++)
+            {
+                int col = (ai - 1) % 5, row = (ai - 1) / 5;
+                cMine[ai] = new CheckBox { Text = ai + " " + Settings.AllergyNames[ai], Left = 16 + col * 94, Top = 94 + row * 24, Width = 92, Height = 22, Checked = mineSet.Contains(ai) };
+                gAl.Controls.Add(cMine[ai]);
+            }
+            gAl.Controls.Add(new Label { Text = "알레르기 정보는 NEIS 급식 자료를 그대로 보여 줍니다.", Left = 16, Top = 194, Width = 470, Height = 18, ForeColor = SystemColors.GrayText });
+            gAl.Controls.Add(new Label { Text = "조리 사정에 따라 달라질 수 있으니 참고용으로만 봐 주세요.", Left = 16, Top = 210, Width = 470, Height = 18, ForeColor = SystemColors.GrayText });
 
             Button bNeisClear, bKmaClear, bFind;
             var gSchool = new GroupBox { Text = "학교 정보 · NEIS 교육정보 개방 포털", Left = 12, Top = 8, Width = 496, Height = 218 };
@@ -2043,7 +2241,7 @@ namespace BaejeongFlip
             var aboutLink = Link("github.com/" + Updater.Repo, "https://github.com/" + Updater.Repo, 16, 310);
 
             var tabs = new TabControl { Left = 4, Top = 4, Width = 540, Height = 488 };
-            var pg1 = new TabPage("화면"); pg1.Controls.AddRange(new Control[] { gClock, gCorner });
+            var pg1 = new TabPage("화면"); pg1.Controls.AddRange(new Control[] { gClock, gCorner, gAl });
             var pg2 = new TabPage("배경"); pg2.Controls.Add(gBg);
             var pg3 = new TabPage("학교·날씨 정보"); pg3.Controls.AddRange(new Control[] { gSchool, gW });
             pg4 = new TabPage("업데이트"); pg4.Controls.AddRange(new Control[] { gUpd, gFetch, about, aboutLink });
@@ -2076,6 +2274,10 @@ namespace BaejeongFlip
         {
             c.H24 = c24.Checked; c.ShowSeconds = cSec.Checked; c.ShowDate = cDate.Checked;
             c.ShowUpdateNotice = cNotice.Checked;
+            for (int ai = 0; ai < rAllergy.Length; ai++) if (rAllergy[ai].Checked) c.AllergyMode = ai;
+            var mineList = new List<string>();
+            for (int ai = 1; ai <= 19; ai++) if (cMine[ai].Checked) mineList.Add(ai.ToString());
+            c.AllergyMine = string.Join(",", mineList.ToArray());
             c.LeftText = tL.Text.Trim(); c.RightText = tR.Text.Trim();
             c.ShowSchedule = cSched.Checked; c.ShowMeal = cMeal.Checked;
             c.RotateSec = RotChoices[Math.Max(0, cRot.SelectedIndex)];
@@ -2333,8 +2535,10 @@ namespace BaejeongFlip
                 E("수능 예비소집", "20261118", "20261118"), E("대학수학능력시험(3년)", "20261119", "20261119"),
                 E("2차 정기시험(1,2년)", "20261214", "20261216") };
             d.Meals = new List<MealDay> {
-                new MealDay { Date = "20261113", Kind = "중식", Menu = new List<string> { "현미밥", "백순두부찌개", "오리불고기", "감자채피망볶음", "고추튀김", "단호박튀김", "배추김치", "알마늘궁채장아찌" } },
-                new MealDay { Date = "20261113", Kind = "석식", Menu = new List<string> { "혼합잡곡밥", "떡국", "미트볼강정", "꽈리고추계란장조림", "생선까스/타르타르소스", "배추김치" } } };
+                new MealDay { Date = "20261113", Kind = "중식", Menu = new List<string> { "현미밥", "백순두부찌개", "오리불고기", "감자채피망볶음", "고추튀김", "단호박튀김", "배추김치", "알마늘궁채장아찌" },
+                              Allergy = new List<string> { "", "5.6.9.13", "5.6.13", "", "1.5.6", "1.5.6", "9", "6.13" } },   // 번호는 화면 확인용 예시
+                new MealDay { Date = "20261113", Kind = "석식", Menu = new List<string> { "혼합잡곡밥", "떡국", "미트볼강정", "꽈리고추계란장조림", "생선까스/타르타르소스", "배추김치" },
+                              Allergy = new List<string> { "", "5.6.16", "1.2.5.6.10", "1.5", "1.2.5.6.7", "9" } } };
             return d;
         }
 
@@ -2360,6 +2564,8 @@ namespace BaejeongFlip
             if (args.Length > 15) cfg.PanelSize = int.Parse(args[15]);
             if (args.Length > 16) cfg.DisplaySize = int.Parse(args[16]);
             if (args.Length > 17 && args[17] != "-") Updater.SetNoticeForTest(args[17]);
+            if (args.Length > 18) cfg.AllergyMode = int.Parse(args[18]);
+            if (args.Length > 19) cfg.AllergyMine = args[19];
             var r = new ClockRenderer(cfg);
             r.Update(t, -100000);
             if (args.Length > 7 && args[7] != "-") r.CornerOffsetMs = long.Parse(args[7]);

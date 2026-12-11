@@ -14,7 +14,8 @@ using System.Web.Script.Serialization;
 namespace BaejeongFlip
 {
     class SchoolEvent { public string Name; public string Start; public string End; }   // 날짜는 yyyyMMdd
-    class MealDay { public string Date; public string Kind; public List<string> Menu = new List<string>(); }
+    // Allergy: Menu 와 같은 순서의 알레르기 번호 ("5.6.9.13" 형식, 없으면 빈 문자열)
+    class MealDay { public string Date; public string Kind; public List<string> Menu = new List<string>(); public List<string> Allergy = new List<string>(); }
 
     class InfoData
     {
@@ -113,7 +114,7 @@ namespace BaejeongFlip
 
             if (c.ShowSchedule || c.ShowMeal)
             {
-                string skey = c.AtptCode + "|" + c.SchoolCode + "|" + (c.NeisKey ?? "").Length;
+                string skey = c.AtptCode + "|" + c.SchoolCode + "|" + (c.NeisKey ?? "").Length + "|m2";   // m2: 급식에 알레르기 번호 포함
                 if (force || d.SchoolKey != skey || Stale(d.SchoolAt, TimeSpan.FromHours(3), true))
                 {
                     bool ok = true;
@@ -296,6 +297,21 @@ namespace BaejeongFlip
 
         static readonly Regex Allergy = new Regex(@"\(\s*[\d\.\s,]+\)|(\d+\.)+\d*\s*$|[*#&]", RegexOptions.Compiled);
 
+        // 메뉴 한 줄에서 알레르기 번호(1~19)만 뽑아 "5.6.9" 로 만든다
+        static readonly Regex AllergyPart = new Regex(@"\(\s*[\d\.\s,]+\)|(\d+\.)+\d*\s*$", RegexOptions.Compiled);
+        static string AllergyCodes(string item)
+        {
+            var codes = new List<int>();
+            foreach (Match part in AllergyPart.Matches(item ?? ""))
+                foreach (Match n in Regex.Matches(part.Value, @"\d+"))
+                {
+                    int v;
+                    if (int.TryParse(n.Value, out v) && v >= 1 && v <= 19 && !codes.Contains(v)) codes.Add(v);
+                }
+            codes.Sort();
+            return string.Join(".", codes.Select(x => x.ToString()).ToArray());
+        }
+
         static List<MealDay> FetchMeals(Settings c, DateTime today)
         {
             bool hasKey = (c.NeisKey ?? "").Trim().Length > 0;
@@ -313,7 +329,7 @@ namespace BaejeongFlip
                     {
                         string t = Allergy.Replace(item, "").Trim();
                         t = Regex.Replace(t, @"\s{2,}", " ");
-                        if (t.Length > 0) m.Menu.Add(t);
+                        if (t.Length > 0) { m.Menu.Add(t); m.Allergy.Add(AllergyCodes(item)); }
                     }
                     if (m.Date != null && m.Menu.Count > 0 && !list.Any(x => x.Date == m.Date && x.Kind == m.Kind)) list.Add(m);
                 }
