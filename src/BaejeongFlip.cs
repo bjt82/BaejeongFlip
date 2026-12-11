@@ -17,19 +17,20 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("배정고등학교 플립시계 화면보호기")]
 [assembly: AssemblyProduct("배정플립")]
 [assembly: AssemblyCompany("배정고등학교 교육연구부")]
-[assembly: AssemblyVersion("1.5.3.0")]
-[assembly: AssemblyFileVersion("1.5.3.0")]
-[assembly: AssemblyInformationalVersion("1.5.3")]
+[assembly: AssemblyVersion("1.5.4.0")]
+[assembly: AssemblyFileVersion("1.5.4.0")]
+[assembly: AssemblyInformationalVersion("1.5.4")]
 
 namespace BaejeongFlip
 {
     // ───────────────────────── 설정 ─────────────────────────
     class Settings
     {
-        public const string AppName = "배정플립", Version = "1.5.3";
+        public const string AppName = "배정플립", Version = "1.5.4";
         const string Key = @"Software\BaejeongFlip";
         const string OldKey = @"Software\FlipClockSaver";     // 이름을 바꾸기 전(플립시계) 설정 위치
         public bool H24 = true, ShowSeconds = false, ShowDate = true;
+        public bool ShowUpdateNotice = true;          // 새 버전이 있으면 모서리 문구와 설정 창에 알림 (하루 한 번 확인)
         public string LeftText = "배정고등학교", RightText = "교육연구부";
         // 학교 정보 (NEIS)
         public bool ShowSchedule = true, ShowMeal = true;
@@ -68,6 +69,7 @@ namespace BaejeongFlip
                         s.H24 = B(k, "H24", s.H24);
                         s.ShowSeconds = B(k, "ShowSeconds", s.ShowSeconds);
                         s.ShowDate = B(k, "ShowDate", s.ShowDate);
+                        s.ShowUpdateNotice = B(k, "ShowUpdateNotice", s.ShowUpdateNotice);
                         s.LeftText = S(k, "LeftText", s.LeftText);
                         s.RightText = S(k, "RightText", s.RightText);
                         s.ShowSchedule = B(k, "ShowSchedule", s.ShowSchedule);
@@ -206,6 +208,7 @@ namespace BaejeongFlip
                     k.SetValue("H24", H24 ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("ShowSeconds", ShowSeconds ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("ShowDate", ShowDate ? 1 : 0, RegistryValueKind.DWord);
+                    k.SetValue("ShowUpdateNotice", ShowUpdateNotice ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("LeftText", LeftText ?? "", RegistryValueKind.String);
                     k.SetValue("RightText", RightText ?? "", RegistryValueKind.String);
                     k.SetValue("ShowSchedule", ShowSchedule ? 1 : 0, RegistryValueKind.DWord);
@@ -1131,7 +1134,7 @@ namespace BaejeongFlip
         float MealW(float availW, Rectangle b)
         {
             float capH = CornerCapH(b.Width, b.Height) * 0.8f;
-            float lw = TextPath("corner", Settings.AppName + " " + Settings.Version, capH).GetBounds().Width;
+            float lw = TextPath("corner", VersionText(), capH).GetBounds().Width;
             float m = Math.Max(8f, b.Height * 0.012f) + Math.Abs(drift.X) * b.Width * 0.3f;
             return Math.Min(availW, b.Width - 2f * (lw + m + b.Width * 0.01f));
         }
@@ -1630,6 +1633,14 @@ namespace BaejeongFlip
             DrawVersion(g, bounds, now, onPhoto, topOnly, layouts[layout][0], capH, margin, cdx, cdy, alpha);
         }
 
+        // 모서리 문구: "배정플립 1.5.3" (새 버전이 있으면 "배정플립 1.5.3  ·  새 버전 1.5.4")
+        string VersionText()
+        {
+            string t = Settings.AppName + " " + Settings.Version;
+            string n = Cfg.ShowUpdateNotice ? Updater.PendingVersion : null;
+            return n == null ? t : t + "  ·  새 버전 " + n;
+        }
+
         // 남은 모서리에 "배정플립 1.5" 표기 (설치된 버전을 알아보기 위함)
         //  - 기본 화면: 학교 이름 모서리의 대각선 반대편 (학교·부서와 함께 10분마다 자리 이동)
         //  - 사진 배경: 시계 판의 반대쪽 아래 모서리
@@ -1637,7 +1648,8 @@ namespace BaejeongFlip
         void DrawVersion(Graphics g, Rectangle bounds, long now, bool onPhoto, bool topOnly, int schoolCorner,
                          float capH, float margin, float cdx, float cdy, float alpha)
         {
-            string text = Settings.AppName + " " + Settings.Version;
+            string text = VersionText();
+            bool hasNew = Cfg.ShowUpdateNotice && Updater.PendingVersion != null;
             int corner = onPhoto ? (PanelLeft(now) ? 3 : 2) : 3 - schoolCorner;
             if (!onPhoto && topOnly) corner = 2 + (corner & 1);
             float c = capH * 0.8f;
@@ -1648,11 +1660,11 @@ namespace BaejeongFlip
                 g.TranslateTransform(off, off);
                 using (var sh = new SolidBrush(Color.FromArgb(150, 0, 0, 0))) DrawCorner(g, sh, text, corner, bounds, c, margin, 0f, 0f);
                 g.Restore(st);
-                using (var b = new SolidBrush(Color.FromArgb(200, 236, 235, 230))) DrawCorner(g, b, text, corner, bounds, c, margin, 0f, 0f);
+                using (var b = new SolidBrush(hasNew ? Color.FromArgb(240, Accent) : Color.FromArgb(200, 236, 235, 230))) DrawCorner(g, b, text, corner, bounds, c, margin, 0f, 0f);
             }
             else
             {
-                using (var b = new SolidBrush(Color.FromArgb((int)(alpha * 255), Muted))) DrawCorner(g, b, text, corner, bounds, c, margin, cdx, cdy);
+                using (var b = new SolidBrush(Color.FromArgb((int)(alpha * 255), hasNew ? Accent : Muted))) DrawCorner(g, b, text, corner, bounds, c, margin, cdx, cdy);
             }
         }
     }
@@ -1745,7 +1757,7 @@ namespace BaejeongFlip
             if (t.Second != lastSecond) { lastSecond = t.Second; changed = renderer.Update(t, now); }
             renderer.TickDrift(now, previewParent == IntPtr.Zero);
             // 날씨·일정·급식: 실행 중에는 1분마다 확인해서 오래된 것만 새로 받음 (미리보기 창은 저장된 정보만 사용)
-            if (previewParent == IntPtr.Zero && now >= nextRefresh) { nextRefresh = now + 60000; InfoService.RefreshIfStale(cfg); }
+            if (previewParent == IntPtr.Zero && now >= nextRefresh) { nextRefresh = now + 60000; InfoService.RefreshIfStale(cfg); Updater.CheckIfStale(cfg); }
             int ver = InfoService.Version;
             if (ver != infoVersion) { infoVersion = ver; changed = true; }
             if (renderer.TickPhotos(now, ClientSize)) changed = true;
@@ -1769,7 +1781,7 @@ namespace BaejeongFlip
     // ───────────────────────── 설정 창 ─────────────────────────
     class ConfigForm : Form
     {
-        CheckBox c24, cSec, cDate, cSched, cMeal, cWeather;
+        CheckBox c24, cSec, cDate, cSched, cMeal, cWeather, cNotice;
         TextBox tL, tR, tNeis, tAtpt, tSchool, tKma, tLat, tLon;
         Label lNeisState, lKmaState;
         RadioButton rPhoto;
@@ -1959,6 +1971,7 @@ namespace BaejeongFlip
 
             
             // ── 업데이트: 버튼 한 번으로 GitHub 의 새 버전을 받아 설치 ──
+            TabPage pg4 = null;
             var upd = new Button { Text = "업데이트 확인", Left = 16, Top = 54, Width = 130, Height = 34 };
             var updInfo = new Label { Left = 156, Top = 56, Width = 330, Height = 32, ForeColor = SystemColors.GrayText,
                                       Text = "버튼을 누르면 GitHub에서 새 버전을 확인합니다." };
@@ -1981,10 +1994,12 @@ namespace BaejeongFlip
                             if (v == null) updInfo.Text = "확인 실패: " + err;
                             else if (Updater.IsNewer(v, Settings.Version))
                             {
+                                Updater.Remember(v);
                                 foundVer = v; upd.Text = "지금 업데이트";
                                 updInfo.Text = "새 버전 " + v + " 이(가) 있습니다.";
+                                if (pg4 != null) pg4.Text = "업데이트 ●";
                             }
-                            else updInfo.Text = "최신 버전입니다.";
+                            else { Updater.Remember(v); updInfo.Text = "최신 버전입니다."; }
                         }));
                     }) { IsBackground = true }.Start();
                 }
@@ -2012,31 +2027,53 @@ namespace BaejeongFlip
                     System.Globalization.DateTimeStyles.None, out t) ? t.ToString("M월 d일 HH:mm") : "아직 없음";
             };
             var cur = InfoService.Current;
-            var gUpd = new GroupBox { Text = "업데이트", Left = 12, Top = 8, Width = 496, Height = 100 };
+            var gUpd = new GroupBox { Text = "업데이트", Left = 12, Top = 8, Width = 496, Height = 126 };
+            cNotice = C("새 버전이 있으면 알려 주기 (화면 모서리와 이 창에 표시, 하루 한 번 확인)", cfg.ShowUpdateNotice, 16, 94);
             gUpd.Controls.AddRange(new Control[] {
                 new Label { Text = "설치된 버전: " + Settings.AppName + " " + Settings.Version, Left = 16, Top = 26, AutoSize = true, Font = new Font(Font, FontStyle.Bold) },
-                upd, updInfo });
-            var gFetch = new GroupBox { Text = "정보 가져오기", Left = 12, Top = 116, Width = 496, Height = 130 };
+                upd, updInfo, cNotice });
+            var gFetch = new GroupBox { Text = "정보 가져오기", Left = 12, Top = 142, Width = 496, Height = 130 };
             gFetch.Controls.AddRange(new Control[] {
                 test, hint,
                 new Label { Text = "날씨 마지막 갱신: " + fmtAt(cur == null ? null : cur.WeatherAt) + "  (30분마다 확인)", Left = 16, Top = 76, AutoSize = true, ForeColor = SystemColors.GrayText },
                 new Label { Text = "일정·급식 마지막 갱신: " + fmtAt(cur == null ? null : cur.SchoolAt) + "  (3시간마다, 날짜가 바뀌면 다시)", Left = 16, Top = 98, AutoSize = true, ForeColor = SystemColors.GrayText } });
-            var about = new Label { Text = "배정고등학교 교육연구부 · MIT License", Left = 16, Top = 262, AutoSize = true, ForeColor = SystemColors.GrayText };
-            var aboutLink = Link("github.com/" + Updater.Repo, "https://github.com/" + Updater.Repo, 16, 284);
+            var about = new Label { Text = "배정고등학교 교육연구부 · MIT License", Left = 16, Top = 288, AutoSize = true, ForeColor = SystemColors.GrayText };
+            var aboutLink = Link("github.com/" + Updater.Repo, "https://github.com/" + Updater.Repo, 16, 310);
 
             var tabs = new TabControl { Left = 4, Top = 4, Width = 540, Height = 488 };
             var pg1 = new TabPage("화면"); pg1.Controls.AddRange(new Control[] { gClock, gCorner });
             var pg2 = new TabPage("배경"); pg2.Controls.Add(gBg);
             var pg3 = new TabPage("학교·날씨 정보"); pg3.Controls.AddRange(new Control[] { gSchool, gW });
-            var pg4 = new TabPage("업데이트"); pg4.Controls.AddRange(new Control[] { gUpd, gFetch, about, aboutLink });
+            pg4 = new TabPage("업데이트"); pg4.Controls.AddRange(new Control[] { gUpd, gFetch, about, aboutLink });
             foreach (var pg in new[] { pg1, pg2, pg3, pg4 }) { pg.UseVisualStyleBackColor = true; pg.AutoScroll = true; tabs.TabPages.Add(pg); }
             Controls.AddRange(new Control[] { tabs, ok, cancel });
             AcceptButton = ok; CancelButton = cancel;
+
+            // 설정 창을 열면 새 버전이 있는지 조용히 확인하고, 있으면 업데이트 탭에 표시
+            if (Updater.PendingVersion != null && cNotice.Checked) { foundVer = Updater.PendingVersion; upd.Text = "지금 업데이트"; updInfo.Text = "새 버전 " + foundVer + " 이(가) 있습니다."; pg4.Text = "업데이트 ●"; }
+            Shown += (s, e) =>
+            {
+                if (!cNotice.Checked) return;
+                new System.Threading.Thread(() =>
+                {
+                    string err; string v = Updater.CheckLatest(out err);
+                    if (v == null || IsDisposed) return;
+                    Updater.Remember(v);
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (busy || !Updater.IsNewer(v, Settings.Version)) return;
+                        foundVer = v; upd.Text = "지금 업데이트";
+                        updInfo.Text = "새 버전 " + v + " 이(가) 있습니다.";
+                        pg4.Text = "업데이트 ●";
+                    }));
+                }) { IsBackground = true }.Start();
+            };
         }
 
         Settings Collect(Settings c)
         {
             c.H24 = c24.Checked; c.ShowSeconds = cSec.Checked; c.ShowDate = cDate.Checked;
+            c.ShowUpdateNotice = cNotice.Checked;
             c.LeftText = tL.Text.Trim(); c.RightText = tR.Text.Trim();
             c.ShowSchedule = cSched.Checked; c.ShowMeal = cMeal.Checked;
             c.RotateSec = RotChoices[Math.Max(0, cRot.SelectedIndex)];
@@ -2201,6 +2238,7 @@ namespace BaejeongFlip
             Application.SetCompatibleTextRenderingDefault(false);
 
             InfoService.LoadCache();
+            Updater.LoadNotice();
             if (mode == "/s")
             {
                 var cfg = Settings.Load();
@@ -2319,6 +2357,7 @@ namespace BaejeongFlip
             if (args.Length > 14) cfg.PanelPos = int.Parse(args[14]);
             if (args.Length > 15) cfg.PanelSize = int.Parse(args[15]);
             if (args.Length > 16) cfg.DisplaySize = int.Parse(args[16]);
+            if (args.Length > 17 && args[17] != "-") Updater.SetNoticeForTest(args[17]);
             var r = new ClockRenderer(cfg);
             r.Update(t, -100000);
             if (args.Length > 7 && args[7] != "-") r.CornerOffsetMs = long.Parse(args[7]);
