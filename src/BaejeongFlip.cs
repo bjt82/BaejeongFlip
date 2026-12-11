@@ -421,7 +421,9 @@ namespace BaejeongFlip
                 rp.AddString(refText, fam, (int)st, em, PointF.Empty, StringFormat.GenericTypographic);
                 refB = rp.GetBounds();
             }
-            p = new GraphicsPath();
+            // 변형 글꼴(Bahnschrift 등)은 획이 겹친 윤곽을 가진 글자(4, 6 등)가 있어, 기본 채우기(Alternate)로는 겹친 자리가 구멍으로 빈다.
+            // 겹쳐도 모두 채우는 Winding 으로 그린다 (0·6·8·9 의 안쪽 구멍은 윤곽 방향 때문에 그대로 비어 있음).
+            p = new GraphicsPath(FillMode.Winding);
             p.AddString(text, fam, (int)st, em, PointF.Empty, StringFormat.GenericTypographic);
             var b = p.GetBounds();
             using (var m = new Matrix())
