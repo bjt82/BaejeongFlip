@@ -2746,6 +2746,7 @@ namespace BaejeongFlip
             if (args.Length > 21) cfg.PhotoStyle = int.Parse(args[21]);
             if (args.Length > 22) cfg.PhotoFx = int.Parse(args[22]);
             int testRole = args.Length > 23 ? int.Parse(args[23]) : 0;
+            if (args.Length > 24) cfg.PhotoFit = int.Parse(args[24]);
             if (args.Length > 20) { cfg.PhotoShowDate = args[20].Contains("d"); cfg.PhotoShowWeather = args[20].Contains("w"); cfg.PhotoShowSched = args[20].Contains("s"); cfg.PhotoShowMeal = args[20].Contains("m"); }
             var r = new ClockRenderer(cfg, testRole);
             r.Update(t, -100000);
