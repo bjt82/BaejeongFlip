@@ -4,6 +4,8 @@ using System.IO;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
+using Microsoft.Win32;
 
 namespace BaejeongFlip
 {
@@ -15,6 +17,82 @@ namespace BaejeongFlip
     {
         public const string Repo = "bjt82/BaejeongFlip";
         static string Base { get { return "https://github.com/" + Repo; } }
+
+        // ── 새 버전 알림: 하루에 한 번만 확인해 결과를 레지스트리에 저장 (화면보호기·설정 창이 읽어 표시) ──
+        const string NoticeKey = @"Software\BaejeongFlip";
+        static readonly TimeSpan CheckEvery = TimeSpan.FromHours(24), RetryEvery = TimeSpan.FromHours(6);
+        static string noticeLatest;                 // 마지막으로 확인된 최신 버전
+        static long lastCheckTicks = -1;            // 마지막 확인 시각 (UTC ticks), -1 = 아직 읽지 않음
+        static int checking;
+
+        // 설치된 버전보다 새 버전이 확인되어 있으면 그 버전, 없으면 null
+        public static string PendingVersion
+        {
+            get { var v = noticeLatest; return !string.IsNullOrEmpty(v) && IsNewer(v, Settings.Version) ? v : null; }
+        }
+
+        public static void LoadNotice()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(NoticeKey))
+                {
+                    if (k == null) return;
+                    noticeLatest = k.GetValue("UpdateLatest") as string;
+                    long t; if (long.TryParse(k.GetValue("UpdateCheckedAt") as string, out t)) lastCheckTicks = t;
+                }
+            }
+            catch { }
+        }
+
+        // 설정 창이나 업데이트 버튼으로 확인한 결과를 기록 (모서리 문구에 바로 반영)
+        public static void Remember(string latest)
+        {
+            noticeLatest = latest;
+            Save(latest, DateTime.UtcNow.Ticks);
+        }
+
+        public static void SetNoticeForTest(string v) { noticeLatest = v; }
+
+        static void Save(string latest, long ticks)
+        {
+            lastCheckTicks = ticks;
+            try
+            {
+                using (var k = Registry.CurrentUser.CreateSubKey(NoticeKey))
+                {
+                    if (latest != null) k.SetValue("UpdateLatest", latest, RegistryValueKind.String);
+                    k.SetValue("UpdateCheckedAt", ticks.ToString(), RegistryValueKind.String);
+                }
+            }
+            catch { }
+        }
+
+        // 화면보호기가 켜져 있는 동안 1분마다 불리지만, 실제 확인은 마지막 확인 후 24시간이 지났을 때 한 번만 한다.
+        // 실패하면(인터넷 끊김, GitHub 차단) 아무것도 표시하지 않고 6시간 뒤에 다시 시도한다.
+        public static void CheckIfStale(Settings cfg)
+        {
+            if (!cfg.ShowUpdateNotice) return;
+            if (lastCheckTicks < 0) LoadNotice();
+            if (lastCheckTicks >= 0)
+            {
+                var last = new DateTime(lastCheckTicks, DateTimeKind.Utc);
+                var now = DateTime.UtcNow;
+                if (last > now || now - last < CheckEvery) return;   // 시계가 거꾸로 간 경우도 건너뜀
+            }
+            if (Interlocked.CompareExchange(ref checking, 1, 0) != 0) return;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    string err; string v = CheckLatest(out err);
+                    if (v != null) { noticeLatest = v; Save(v, DateTime.UtcNow.Ticks); }
+                    else Save(null, (DateTime.UtcNow - CheckEvery + RetryEvery).Ticks);
+                }
+                catch { }
+                finally { Interlocked.Exchange(ref checking, 0); }
+            });
+        }
 
         static void Prepare()
         {
