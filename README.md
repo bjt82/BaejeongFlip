@@ -20,7 +20,7 @@
   <img src="docs/screenshots/schedule-flip.gif" alt="학사일정이 한 건씩 넘어가는 모습" width="720">
 </p>
 
-## 가벼운 모드 (오래된 PC용, 1.5.6부터)
+## 가벼운 모드 (오래된 PC용, 1.5.7부터)
 
 오래된 PC에서 화면이 끊기지 않도록 사진 연출과 다시 그리는 횟수를 줄입니다. 설정 창 **화면** 탭의 "가벼운 모드"에서 **자동**(기본) / **항상 켜기** / **끄기**를 고릅니다.
 
@@ -227,11 +227,11 @@ Linux에서 빌드할 때는 Mono 자체 라이브러리가 아니라 반드시 
 ## 새 버전 내기 (자동 릴리스)
 
 1. 버전을 함께 올립니다. 같은 값으로 맞춰야 하고, `AssemblyInformationalVersion`과 `Version`이 다르면 자동 빌드가 실패합니다.
-   - `src/AssemblyInfo.cs`: `[assembly: AssemblyVersion("1.5.6.0")]`, `[assembly: AssemblyFileVersion("1.5.6.0")]`, `[assembly: AssemblyInformationalVersion("1.5.6")]`
-   - `src/Settings.cs`: `public const string AppName = "배정플립", Version = "1.5.6";`
+   - `src/AssemblyInfo.cs`: `[assembly: AssemblyVersion("1.5.7.0")]`, `[assembly: AssemblyFileVersion("1.5.7.0")]`, `[assembly: AssemblyInformationalVersion("1.5.6")]`
+   - `src/Settings.cs`: `public const string AppName = "배정플립", Version = "1.5.7";`
    - 버전은 `1.5.1`처럼 점으로 나눠 씁니다. 업데이트 버튼은 점으로 나뉜 숫자를 칸마다 비교하므로 `1.51`처럼 쓰면 `1.6`보다 높은 버전으로 인식됩니다.
    - 설치 파일(`installer/`)이나 문서만 바뀌었어도, 새 릴리스를 내려면 버전을 올려야 합니다. 같은 버전이면 아무것도 만들어지지 않습니다.
-2. `main`에 올리면 GitHub Actions(`.github/workflows/release.yml`)가 Windows에서 빌드하고, `v1.5.6` 같은 태그와 공개용 zip·설치 파일(Setup.exe)이 붙은 릴리스를 만듭니다.
+2. `main`에 올리면 GitHub Actions(`.github/workflows/release.yml`)가 Windows에서 빌드하고, `v1.5.7` 같은 태그와 공개용 zip·설치 파일(Setup.exe)이 붙은 릴리스를 만듭니다.
 3. 릴리스에는 업데이트 버튼이 받은 파일을 검증할 때 쓰는 `SHA256SUMS.txt`도 함께 붙습니다.
 4. 이미 같은 버전의 릴리스가 있으면 아무것도 하지 않습니다(설치 파일이 빠져 있으면 설치 파일만 만들어 붙입니다). Actions 탭에서 **릴리스** → **Run workflow**로 직접 실행할 수도 있습니다.
 
