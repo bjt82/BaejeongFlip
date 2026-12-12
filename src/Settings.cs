@@ -24,6 +24,8 @@ namespace BaejeongFlip
         public int AllergyLast = 2;                   // 껐다가 다시 켤 때 돌아갈 표시 방식 (1~4, 처음에는 이름)
         public string AllergyMine = "";
         public static readonly string[] AllergyNames = { "", "난류", "우유", "메밀", "땅콩", "대두", "밀", "고등어", "게", "새우", "돼지고기", "복숭아", "토마토", "아황산류", "호두", "닭고기", "쇠고기", "오징어", "조개류", "잣" };
+        public int LightMode = 0;                     // 가벼운 모드: 0 자동, 1 켜기, 2 끄기
+        public bool LightAuto = false;                // 자동 모드에서 이 PC 가 느려서 켜졌는지 (다음 실행부터 바로 적용)
         public bool ShowUpdateNotice = true;          // 새 버전이 있으면 모서리 문구와 설정 창에 알림 (하루 한 번 확인)
         public string LeftText = "배정고등학교", RightText = "교육연구부";
         // 학교 정보 (NEIS)
@@ -93,6 +95,8 @@ namespace BaejeongFlip
                         s.ShowSeconds = B(k, "ShowSeconds", s.ShowSeconds);
                         s.ShowDate = B(k, "ShowDate", s.ShowDate);
                         s.ShowUpdateNotice = B(k, "ShowUpdateNotice", s.ShowUpdateNotice);
+                        s.LightMode = Math.Max(0, Math.Min(2, I(k, "LightMode", s.LightMode)));
+                        s.LightAuto = B(k, "LightAuto", s.LightAuto);
                         s.AllergyMode = Math.Max(0, Math.Min(4, I(k, "AllergyMode", s.AllergyMode)));
                         s.AllergyMine = S(k, "AllergyMine", s.AllergyMine);
                         s.AllergyLast = Math.Max(1, Math.Min(4, I(k, "AllergyLast", s.AllergyLast)));
@@ -234,6 +238,12 @@ namespace BaejeongFlip
             catch { }
         }
 
+        // 자동 가벼운 모드 판정 결과만 따로 저장 (다른 설정은 건드리지 않음)
+        public static void SaveLightAuto(bool v)
+        {
+            try { using (var k = Registry.CurrentUser.CreateSubKey(Key)) k.SetValue("LightAuto", v ? 1 : 0, RegistryValueKind.DWord); } catch { }
+        }
+
         public void Save()
         {
             try
@@ -245,6 +255,8 @@ namespace BaejeongFlip
                     k.SetValue("ShowSeconds", ShowSeconds ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("ShowDate", ShowDate ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("ShowUpdateNotice", ShowUpdateNotice ? 1 : 0, RegistryValueKind.DWord);
+                    k.SetValue("LightMode", LightMode, RegistryValueKind.DWord);
+                    k.SetValue("LightAuto", LightAuto ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("AllergyMode", AllergyMode, RegistryValueKind.DWord);
                     k.SetValue("AllergyMine", AllergyMine ?? "", RegistryValueKind.String);
                     k.SetValue("AllergyLast", AllergyLast, RegistryValueKind.DWord);

@@ -28,7 +28,7 @@ namespace BaejeongFlip
         RadioButton rPhoto;
         TextBox tDir;
         CheckBox cSub;
-        ComboBox cPhotoSec, cFit, cPos, cPSize, cDisp;
+        ComboBox cPhotoSec, cFit, cPos, cPSize, cDisp, cLight;
         static readonly int[] PhotoSecChoices = { 10, 30, 60, 300, 600 };
         static readonly string[] PhotoSecNames = { "10초", "30초", "1분", "5분", "10분" };
 
@@ -70,7 +70,7 @@ namespace BaejeongFlip
             MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(548, 548);
+            ClientSize = new Size(548, 596);
 
             var gClock = new GroupBox { Text = "시계", Left = 12, Top = 8, Width = 496, Height = 94 };
             cDisp = Combo(100, 58, 250, new[] { "기본 화면", "시계 중심 화면 (시계를 화면의 70%로)" }, cfg.DisplaySize, 0);
@@ -83,9 +83,14 @@ namespace BaejeongFlip
             gCorner.Controls.AddRange(new Control[] {
                 L("학교", 16, 26), tL = T(cfg.LeftText, 60, 26, 170), L("부서", 250, 26), tR = T(cfg.RightText, 294, 26, 186) });
 
+            // 가벼운 모드: 오래된 PC 에서 끊기지 않도록 사진 연출과 다시 그리는 횟수를 줄임
+            var gPerf = new GroupBox { Text = "가벼운 모드 (오래된 PC용)", Left = 12, Top = 180, Width = 496, Height = 52 };
+            cLight = Combo(16, 20, 96, new[] { "자동", "항상 켜기", "끄기" }, cfg.LightMode, 0);
+            gPerf.Controls.AddRange(new Control[] { cLight, new Label { Text = cfg.LightMode == 0 && cfg.LightAuto ? "이 PC가 느려서 자동으로 켜져 있습니다" : "사진 연출을 줄여 끊김을 막습니다 (자동: PC가 느리면 켜짐)", Left = 122, Top = 24, Width = 366, Height = 18, ForeColor = SystemColors.GrayText } });
+
             // 급식 알레르기 표시: 체크해야 세부 옵션이 나온다 (기본: 표시 안 함)
-            const int AlCollapsed = 52, AlExpanded = 270;
-            var gAl = new GroupBox { Text = "급식 알레르기", Left = 12, Top = 180, Width = 496, Height = cfg.AllergyMode > 0 ? AlExpanded : AlCollapsed };
+            const int AlCollapsed = 52, AlExpanded = 264;
+            var gAl = new GroupBox { Text = "급식 알레르기", Left = 12, Top = 240, Width = 496, Height = cfg.AllergyMode > 0 ? AlExpanded : AlCollapsed };
             cAlOn = C("급식 알레르기 표시 (기본: 표시 안 함)", cfg.AllergyMode > 0, 16, 22);
             var pAl = new Panel { Left = 4, Top = 48, Width = 488, Height = AlExpanded - 52, Visible = cfg.AllergyMode > 0 };
             string[] alNames = { "번호", "이름", "끼니 요약 줄", "내 알레르기만" };
@@ -237,8 +242,8 @@ namespace BaejeongFlip
             };
 
             var test = new Button { Text = "지금 가져와 보기", Left = 16, Top = 28, Width = 150, Height = 34 };
-            var ok = new Button { Text = "확인", Left = 358, Top = 502, Width = 85, Height = 34 };
-            var cancel = new Button { Text = "취소", Left = 451, Top = 502, Width = 85, Height = 34, DialogResult = DialogResult.Cancel };
+            var ok = new Button { Text = "확인", Left = 358, Top = 550, Width = 85, Height = 34 };
+            var cancel = new Button { Text = "취소", Left = 451, Top = 550, Width = 85, Height = 34, DialogResult = DialogResult.Cancel };
             var hint = new Label { Text = "선택한 정보를 지금 받아 보고 결과를 보여 줍니다.", Left = 176, Top = 37, AutoSize = true, ForeColor = SystemColors.GrayText };
 
             bFind.Click += (s, e) =>
@@ -282,7 +287,7 @@ namespace BaejeongFlip
                 bool photo = rPhoto.Checked;                                   // 사진 배경에서는 화면 크기를 쓰지 않음
                 foreach (Control c in gClock.Controls) if (origTop[c] >= 50) c.Visible = !photo;
                 gClock.Height = photo ? 62 : 94;
-                gCorner.Top = gClock.Bottom + 8; gAl.Top = gCorner.Bottom + 8;
+                gCorner.Top = gClock.Bottom + 8; gPerf.Top = gCorner.Bottom + 8; gAl.Top = gPerf.Bottom + 8;
                 bool sc = cSched.Checked;                                      // 일정을 끄면 넘김 간격·속도 줄을 감춤
                 foreach (Control c in gSchool.Controls)
                 {
@@ -405,8 +410,8 @@ namespace BaejeongFlip
             var about = new Label { Text = "배정고등학교 교육연구부 · MIT License", Left = 16, Top = 288, AutoSize = true, ForeColor = SystemColors.GrayText };
             var aboutLink = Link("github.com/" + Updater.Repo, "https://github.com/" + Updater.Repo, 16, 310);
 
-            var tabs = new TabControl { Left = 4, Top = 4, Width = 540, Height = 488 };
-            var pg1 = new TabPage("화면"); pg1.Controls.AddRange(new Control[] { gClock, gCorner, gAl });
+            var tabs = new TabControl { Left = 4, Top = 4, Width = 540, Height = 536 };
+            var pg1 = new TabPage("화면"); pg1.Controls.AddRange(new Control[] { gClock, gCorner, gPerf, gAl });
             var pg2 = new TabPage("배경"); pg2.Controls.Add(gBg);
             var pg3 = new TabPage("학교·날씨 정보"); pg3.Controls.AddRange(new Control[] { gSchool, gW });
             pg4 = new TabPage("업데이트"); pg4.Controls.AddRange(new Control[] { gUpd, gFetch, about, aboutLink });
@@ -460,6 +465,8 @@ namespace BaejeongFlip
         {
             c.H24 = c24.Checked; c.ShowSeconds = cSec.Checked; c.ShowDate = cDate.Checked;
             c.ShowUpdateNotice = cNotice.Checked;
+            c.LightMode = cLight.SelectedIndex < 0 ? 0 : cLight.SelectedIndex;
+            c.LightAuto = false;                  // 저장할 때마다 자동 판정을 처음부터 다시 함
             int alSel = c.AllergyLast;
             for (int ai = 0; ai < rAllergy.Length; ai++) if (rAllergy[ai].Checked) alSel = ai + 1;
             c.AllergyLast = alSel;

@@ -113,16 +113,19 @@ namespace BaejeongFlip
                 var src = new int[bw * bh];
                 System.Runtime.InteropServices.Marshal.Copy(sd.Scan0, src, 0, src.Length);
                 small.UnlockBits(sd);
-                var dst = new int[t.Width * t.Height];
+                // 가벼운 모드: 1/4 크기로만 계산하고 그릴 때 부드럽게 키움 (이미 흐린 그림이라 차이가 거의 없음)
+                int ow = t.Width, oh = t.Height;
+                if (Perf.Light) { ow = Math.Max(8, t.Width / 4); oh = Math.Max(8, t.Height / 4); }
+                var dst = new int[ow * oh];
                 const int Dark = 160;                                    // 어둡게 (0~255, 클수록 밝음)
-                for (int y = 0; y < t.Height; y++)
+                for (int y = 0; y < oh; y++)
                 {
-                    float fy = (y + 0.5f) * bh / t.Height - 0.5f;
+                    float fy = (y + 0.5f) * bh / oh - 0.5f;
                     int y0 = Math.Max(0, Math.Min(bh - 1, (int)Math.Floor(fy))), y1 = Math.Min(bh - 1, y0 + 1);
                     float wy = Math.Max(0f, Math.Min(1f, fy - y0));
-                    for (int x = 0; x < t.Width; x++)
+                    for (int x = 0; x < ow; x++)
                     {
-                        float fx2 = (x + 0.5f) * bw / t.Width - 0.5f;
+                        float fx2 = (x + 0.5f) * bw / ow - 0.5f;
                         int x0 = Math.Max(0, Math.Min(bw - 1, (int)Math.Floor(fx2))), x1 = Math.Min(bw - 1, x0 + 1);
                         float wx = Math.Max(0f, Math.Min(1f, fx2 - x0));
                         int c00 = src[y0 * bw + x0], c10 = src[y0 * bw + x1], c01 = src[y1 * bw + x0], c11 = src[y1 * bw + x1];
@@ -135,15 +138,16 @@ namespace BaejeongFlip
                             int iv = (int)(v * Dark / 255f);
                             if (ch == 0) bb = iv; else if (ch == 1) gg = iv; else r = iv;
                         }
-                        dst[y * t.Width + x] = unchecked((int)0xFF000000) | (r << 16) | (gg << 8) | bb;
+                        dst[y * ow + x] = unchecked((int)0xFF000000) | (r << 16) | (gg << 8) | bb;
                     }
                 }
-                using (var back = new Bitmap(t.Width, t.Height, PixelFormat.Format32bppPArgb))
+                using (var back = new Bitmap(ow, oh, PixelFormat.Format32bppPArgb))
                 {
-                    var bd = back.LockBits(new Rectangle(0, 0, t.Width, t.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+                    var bd = back.LockBits(new Rectangle(0, 0, ow, oh), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
                     System.Runtime.InteropServices.Marshal.Copy(dst, 0, bd.Scan0, dst.Length);
                     back.UnlockBits(bd);
                     g.CompositingMode = CompositingMode.SourceCopy;
+                    if (ow != t.Width) g.InterpolationMode = InterpolationMode.HighQualityBilinear;
                     g.DrawImage(back, 0, 0, t.Width, t.Height);
                     g.CompositingMode = CompositingMode.SourceOver;
                 }
@@ -295,7 +299,7 @@ namespace BaejeongFlip
 
         public PhotoShow(string dir, bool includeSub, int fit, int intervalSec, int fx)
         {
-            this.fx = fx;
+            this.fx = (Perf.Light && fx == 2) ? 0 : fx;       // 가벼운 모드: 천천히 확대(계속 다시 그림) 대신 겹치기
             this.dir = dir;
             this.includeSub = includeSub;
             this.fit = fit;

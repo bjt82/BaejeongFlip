@@ -188,8 +188,8 @@ namespace BaejeongFlip
             if (!started)
             {
                 started = true;
-                maxCards = Math.Min(18, Math.Max(6, files.Count * 2));
-                wantInitial = Math.Min(6, maxCards);               // 처음에는 몇 장을 빠르게 깔아 둠
+                maxCards = Math.Min(Perf.Light ? 8 : 18, Math.Max(Perf.Light ? 4 : 6, files.Count * 2));
+                wantInitial = Math.Min(Perf.Light ? 4 : 6, maxCards);   // 처음에는 몇 장을 빠르게 깔아 둠
                 lastAdd = now;
             }
             lock (ready)
@@ -284,7 +284,8 @@ namespace BaejeongFlip
         Card MakeCard(string path, Size screen, int angle)
         {
             bool portrait = screen.Height > screen.Width;
-            int boxW = (int)(screen.Width * (portrait ? 0.58f : 0.32f)), boxH = (int)(screen.Height * (portrait ? 0.24f : 0.40f));
+            float lk = Perf.Light ? 0.8f : 1f;                    // 가벼운 모드: 카드를 작게 (메모리·그리기 부담 감소)
+            int boxW = (int)(screen.Width * (portrait ? 0.58f : 0.32f) * lk), boxH = (int)(screen.Height * (portrait ? 0.24f : 0.40f) * lk);
             using (var photo = PhotoLib.RenderBox(path, new Size(boxW, boxH), false))
             {
                 int bd = Math.Max(5, (int)(screen.Width * 0.008f));
@@ -346,8 +347,8 @@ namespace BaejeongFlip
         protected override void PrepareSync(Size size)
         {
             target = size; started = true; lastAdd = 0;
-            maxCards = Math.Min(18, Math.Max(6, files.Count * 2));
-            int n = TestCards > 0 ? TestCards : Math.Min(6, maxCards);
+            maxCards = Math.Min(Perf.Light ? 8 : 18, Math.Max(Perf.Light ? 4 : 6, files.Count * 2));
+            int n = TestCards > 0 ? TestCards : Math.Min(Perf.Light ? 4 : 6, maxCards);
             var angles = new[] { -7, 5, -3, 6, -5, 8, -9, 4, 9, -6 };
             for (int i = 0; i < n; i++)
             {
@@ -424,7 +425,12 @@ namespace BaejeongFlip
                     {
                         var t = tiles[kv.Key];
                         if (t.Next != null) t.Next.Dispose();
-                        t.Next = kv.Value; t.FlipStart = now;
+                        if (Perf.Light)                                     // 가벼운 모드: 넘어가는 동작 없이 바로 바꿈
+                        {
+                            if (t.Img != null) t.Img.Dispose();
+                            t.Img = kv.Value; t.Next = null; t.FlipStart = -1;
+                        }
+                        else { t.Next = kv.Value; t.FlipStart = now; }
                     }
                     changed = true;
                 }

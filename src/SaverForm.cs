@@ -65,7 +65,7 @@ namespace BaejeongFlip
             }
 
             renderer.Update(DateTime.Now, -100000); // 시작할 때는 넘김 없이 바로 표시
-            timer.Interval = 15;
+            timer.Interval = Perf.Light ? 33 : 15;
             timer.Tick += OnTick;
             timer.Start();
         }
@@ -93,6 +93,8 @@ namespace BaejeongFlip
 
         void OnTick(object s, EventArgs e)
         {
+            int want = Perf.Light ? 33 : 15;                 // 가벼운 모드: 초당 약 30번만 다시 그림
+            if (timer.Interval != want) timer.Interval = want;
             if (previewParent != IntPtr.Zero && !IsWindow(previewParent)) { Close(); return; }
             long now = clock.ElapsedMilliseconds;
             var t = DateTime.Now;
@@ -109,7 +111,9 @@ namespace BaejeongFlip
 
         protected override void OnPaint(PaintEventArgs e)
         {
+            long t0 = Stopwatch.GetTimestamp();
             renderer.Paint(e.Graphics, ClientRectangle, clock.ElapsedMilliseconds);
+            if (previewParent == IntPtr.Zero) Perf.Sample((Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency, cfg);
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)

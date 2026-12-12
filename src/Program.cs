@@ -85,6 +85,7 @@ namespace BaejeongFlip
             if (mode == "/s")
             {
                 var cfg = Settings.Load();
+                Perf.Init(cfg);
                 InfoService.RefreshIfStale(cfg);
                 foreach (var scr in Screen.AllScreens)
                     new SaverForm(scr.Bounds, cfg, IntPtr.Zero, cfg.BgMode == 1 ? cfg.RoleFor(scr.DeviceName) : 0).Show();
@@ -188,6 +189,7 @@ namespace BaejeongFlip
             int h = args.Length > 3 ? int.Parse(args[3]) : 1080;
             int flipAt = args.Length > 4 ? int.Parse(args[4]) : -1; // 넘김 중간 장면 확인용(ms)
             var cfg = new Settings();
+            Perf.Light = args.Length > 26 && args[26] == "1";          // 그림 확인용: 가벼운 모드
             if (args.Length > 5) { cfg.H24 = args[5].Contains("24"); cfg.ShowSeconds = args[5].Contains("s"); cfg.ShowDate = args[5].Contains("d"); }
             var t = args.Length > 6 ? DateTime.Parse(args[6]) : new DateTime(2026, 11, 13, 21, 47, 58);
             // 9번째 인자: 표시할 정보 (w 날씨, s 일정, m 급식, 예: wsm) / 10번째: 날씨 아이콘
