@@ -20,6 +20,14 @@
   <img src="docs/screenshots/schedule-flip.gif" alt="학사일정이 한 건씩 넘어가는 모습" width="720">
 </p>
 
+## 가벼운 모드 (오래된 PC용, 1.5.7부터)
+
+오래된 PC에서 화면이 끊기지 않도록 사진 연출과 다시 그리는 횟수를 줄입니다. 설정 창 **화면** 탭의 "가벼운 모드"에서 **자동**(기본) / **항상 켜기** / **끄기**를 고릅니다.
+
+- **자동:** 화면보호기가 켜진 뒤 그리기가 평균 40ms(초당 25장 미만)보다 느리면 스스로 가벼운 모드를 켜고, 다음 실행부터는 처음부터 가볍게 시작합니다. 설정 창에도 "이 PC가 느려서 자동으로 켜져 있습니다"라고 표시됩니다. 설정 창에서 **확인**을 누를 때마다 자동 판정은 처음부터 다시 합니다.
+- **줄어드는 것:** 콜라주는 최대 8장(보통 18장)·카드 크기 80%, 플립 타일은 넘어가는 동작 없이 바로 교체, "천천히 확대" 효과는 "겹치기"로, 흐린 배경은 1/4 크기로 계산, 다시 그리는 횟수는 초당 약 30번(보통 약 60번)
+- 시계·날짜·날씨·일정·급식과 사진 방식(한 장씩·콜라주·플립 타일) 자체는 그대로입니다.
+
 ## 급식 알레르기 표시 (1.5.5부터, 기본은 표시 안 함)
 
 급식 메뉴에 NEIS 급식 자료의 알레르기 정보(학교급식법 표시 19종)를 함께 보여 줄 수 있습니다. 설정 창의 **화면** 탭에서 **급식 알레르기 표시**에 체크하면 세부 옵션이 나타납니다. 체크하지 않으면(기본) 표시하지 않고 옵션도 접혀 있습니다. 다시 켜면 전에 고른 방식과 내 알레르기가 그대로 남아 있습니다. 처음 켜면 "이름"이 선택되어 있습니다.
@@ -115,7 +123,7 @@
 
 ## 설정 창
 
-탭 네 개로 나뉩니다: **화면**(시계·모서리 문구·급식 알레르기 표시) / **배경**(검은 바탕, 또는 사진 배경을 고르면 사진·시계 판·모니터별 화면 항목이 펼쳐짐) / **학교·날씨 정보**(NEIS·기상청) / **업데이트**(버전, 업데이트, 지금 가져와 보기, 마지막 갱신 시각). 변경한 내용은 어느 탭에서든 아래 **확인**을 누르면 한 번에 저장됩니다.
+탭 네 개로 나뉩니다: **화면**(시계·모서리 문구·가벼운 모드·급식 알레르기 표시) / **배경**(검은 바탕, 또는 사진 배경을 고르면 사진·시계 판·모니터별 화면 항목이 펼쳐짐) / **학교·날씨 정보**(NEIS·기상청) / **업데이트**(버전, 업데이트, 지금 가져와 보기, 마지막 갱신 시각). 변경한 내용은 어느 탭에서든 아래 **확인**을 누르면 한 번에 저장됩니다.
 
 ![설정 창 네 개 탭](docs/screenshots/settings-tabs.png)
 
@@ -218,24 +226,34 @@ Linux에서 빌드할 때는 Mono 자체 라이브러리가 아니라 반드시 
 
 ## 새 버전 내기 (자동 릴리스)
 
-1. `src/BaejeongFlip.cs`에서 버전을 함께 올립니다. 같은 값으로 맞춰야 하고, `AssemblyInformationalVersion`과 `Version`이 다르면 자동 빌드가 실패합니다.
-   - `[assembly: AssemblyVersion("1.5.6.0")]`, `[assembly: AssemblyFileVersion("1.5.6.0")]`
-   - `[assembly: AssemblyInformationalVersion("1.5.6")]`
-   - `public const string AppName = "배정플립", Version = "1.5.6";`
+1. 버전을 함께 올립니다. 같은 값으로 맞춰야 하고, `AssemblyInformationalVersion`과 `Version`이 다르면 자동 빌드가 실패합니다.
+   - `src/AssemblyInfo.cs`: `[assembly: AssemblyVersion("1.5.7.0")]`, `[assembly: AssemblyFileVersion("1.5.7.0")]`, `[assembly: AssemblyInformationalVersion("1.5.6")]`
+   - `src/Settings.cs`: `public const string AppName = "배정플립", Version = "1.5.7";`
    - 버전은 `1.5.1`처럼 점으로 나눠 씁니다. 업데이트 버튼은 점으로 나뉜 숫자를 칸마다 비교하므로 `1.51`처럼 쓰면 `1.6`보다 높은 버전으로 인식됩니다.
    - 설치 파일(`installer/`)이나 문서만 바뀌었어도, 새 릴리스를 내려면 버전을 올려야 합니다. 같은 버전이면 아무것도 만들어지지 않습니다.
-2. `main`에 올리면 GitHub Actions(`.github/workflows/release.yml`)가 Windows에서 빌드하고, `v1.5.6` 같은 태그와 공개용 zip·설치 파일(Setup.exe)이 붙은 릴리스를 만듭니다.
+2. `main`에 올리면 GitHub Actions(`.github/workflows/release.yml`)가 Windows에서 빌드하고, `v1.5.7` 같은 태그와 공개용 zip·설치 파일(Setup.exe)이 붙은 릴리스를 만듭니다.
 3. 릴리스에는 업데이트 버튼이 받은 파일을 검증할 때 쓰는 `SHA256SUMS.txt`도 함께 붙습니다.
 4. 이미 같은 버전의 릴리스가 있으면 아무것도 하지 않습니다(설치 파일이 빠져 있으면 설치 파일만 만들어 붙입니다). Actions 탭에서 **릴리스** → **Run workflow**로 직접 실행할 수도 있습니다.
 
 ## 파일 구성
 
 ```
-src/BaejeongFlip.cs   화면 그리기, 화면보호기 창, 설정 창, 설치/제거 명령
-src/Info.cs           학사일정·급식(NEIS), 날씨(Open-Meteo, 기상청) 받아 오기와 저장
-src/Updater.cs        업데이트 확인·다운로드·검증 (GitHub 릴리스)
-src/Photo.cs          사진 배경 슬라이드쇼 (크로스페이드, EXIF 회전)
-src/Geo.cs            주소 → 위도·경도 (시·군·구 중심 좌표표, 통계청 2018 경계에서 계산)
+src/AssemblyInfo.cs        프로그램 정보와 버전
+src/Settings.cs            설정 값 읽기·저장 (레지스트리), 모니터별 역할
+src/Perf.cs                가벼운 모드 (느린 PC 자동 판정)
+src/Program.cs             시작 (명령줄 옵션), 설치·제거, 자체 시험, 그림 확인용 /render
+src/SaverForm.cs           화면보호기 창 (모니터마다 하나, 키·마우스 처리)
+src/ConfigForm.cs          설정 창 (탭 4개)
+src/SchoolSearchForm.cs    학교 찾기 창
+src/Renderer.cs            그리기 1/4: 플립 카드, 글꼴·글자 경로, 시계 카드, 번인 방지, 모서리 문구 자리
+src/Renderer.Info.cs       그리기 2/4: 날씨·일정·급식 띠, 알레르기 꾸밈 글자, 날씨 아이콘
+src/Renderer.Focus.cs      그리기 3/4: 시계 중심 화면
+src/Renderer.Layout.cs     그리기 4/4: 전체 배치, 사진 배경과 시계 판, 기본 화면, 모서리 문구·버전 표기
+src/Info.cs                학사일정·급식(NEIS), 날씨(Open-Meteo, 기상청) 받아 오기와 저장
+src/Updater.cs             업데이트 확인·다운로드·검증, 새 버전 알림 (GitHub 릴리스)
+src/Photo.cs               사진 배경 공통 도구, 한 장씩 넘기기 (효과 3가지, EXIF 회전)
+src/PhotoStyles.cs         사진 배경: 콜라주, 플립 타일
+src/Geo.cs                 주소 → 위도·경도 (시·군·구 중심 좌표표, 통계청 2018 경계에서 계산)
 installer/            설치하기.bat, 제거하기.bat (Windows 한글 CP949), 설치방법.txt (UTF-8), setup.nsi (설치 마법사, 업데이트 모드 포함)
 .github/workflows/    자동 릴리스 (버전이 바뀌면 빌드·태그·릴리스)
 docs/screenshots/     화면 예시

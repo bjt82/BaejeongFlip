@@ -3,7 +3,7 @@
 #  - 릴리스가 없으면: Windows 에서 빌드 → 공개용 zip 과 설치 파일(Setup.exe) → v<버전> 태그와 릴리스 생성
 #  - 릴리스는 있는데 설치 파일이 없으면: 설치 파일만 만들어 그 릴리스에 첨부
 #  - 둘 다 있으면: 아무것도 하지 않음
-# 새 버전을 내려면 src/BaejeongFlip.cs 의 AssemblyInformationalVersion 과 Settings.Version 을 함께 올리세요.
+# 새 버전을 내려면 src/AssemblyInfo.cs 의 버전 3곳(AssemblyVersion, AssemblyFileVersion, AssemblyInformationalVersion)과 src/Settings.cs 의 Settings.Version 을 함께 올리세요.
 # 인증키는 넣지 않습니다 (공개용). 학교용은 build.sh setup 으로 따로 만듭니다.
 name: 릴리스
 
@@ -33,8 +33,8 @@ jobs:
       - name: 버전과 릴리스 상태 확인
         id: ver
         run: |
-          V=$(sed -n 's/.*AssemblyInformationalVersion("\([^"]*\)").*/\1/p' src/BaejeongFlip.cs)
-          C=$(sed -n 's/.*Version = "\([^"]*\)".*/\1/p' src/BaejeongFlip.cs | head -1)
+          V=$(sed -n 's/.*AssemblyInformationalVersion("\([^"]*\)").*/\1/p' src/AssemblyInfo.cs)
+          C=$(sed -n 's/.*Version = "\([^"]*\)".*/\1/p' src/Settings.cs | head -1)
           if [ -z "$V" ] || [ "$V" != "$C" ]; then
             echo "::error::버전이 서로 다릅니다: AssemblyInformationalVersion=$V, Settings.Version=$C"
             exit 1
