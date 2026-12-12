@@ -32,6 +32,7 @@ namespace BaejeongFlip
         public bool H24 = true, ShowSeconds = false, ShowDate = true;
         // 급식 알레르기: 0 표시 안 함(기본), 1 번호, 2 이름, 3 끼니 요약 줄, 4 내 알레르기만. AllergyMine = 내 알레르기 번호들 ("2,9")
         public int AllergyMode = 0;
+        public int AllergyLast = 2;                   // 껐다가 다시 켤 때 돌아갈 표시 방식 (1~4, 처음에는 이름)
         public string AllergyMine = "";
         public static readonly string[] AllergyNames = { "", "난류", "우유", "메밀", "땅콩", "대두", "밀", "고등어", "게", "새우", "돼지고기", "복숭아", "토마토", "아황산류", "호두", "닭고기", "쇠고기", "오징어", "조개류", "잣" };
         public bool ShowUpdateNotice = true;          // 새 버전이 있으면 모서리 문구와 설정 창에 알림 (하루 한 번 확인)
@@ -76,6 +77,7 @@ namespace BaejeongFlip
                         s.ShowUpdateNotice = B(k, "ShowUpdateNotice", s.ShowUpdateNotice);
                         s.AllergyMode = Math.Max(0, Math.Min(4, I(k, "AllergyMode", s.AllergyMode)));
                         s.AllergyMine = S(k, "AllergyMine", s.AllergyMine);
+                        s.AllergyLast = Math.Max(1, Math.Min(4, I(k, "AllergyLast", s.AllergyLast)));
                         s.LeftText = S(k, "LeftText", s.LeftText);
                         s.RightText = S(k, "RightText", s.RightText);
                         s.ShowSchedule = B(k, "ShowSchedule", s.ShowSchedule);
@@ -217,6 +219,7 @@ namespace BaejeongFlip
                     k.SetValue("ShowUpdateNotice", ShowUpdateNotice ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("AllergyMode", AllergyMode, RegistryValueKind.DWord);
                     k.SetValue("AllergyMine", AllergyMine ?? "", RegistryValueKind.String);
+                    k.SetValue("AllergyLast", AllergyLast, RegistryValueKind.DWord);
                     k.SetValue("LeftText", LeftText ?? "", RegistryValueKind.String);
                     k.SetValue("RightText", RightText ?? "", RegistryValueKind.String);
                     k.SetValue("ShowSchedule", ShowSchedule ? 1 : 0, RegistryValueKind.DWord);
@@ -1958,7 +1961,8 @@ namespace BaejeongFlip
     class ConfigForm : Form
     {
         CheckBox c24, cSec, cDate, cSched, cMeal, cWeather, cNotice;
-        RadioButton[] rAllergy = new RadioButton[5];
+        CheckBox cAlOn;
+        RadioButton[] rAllergy = new RadioButton[4];      // 번호, 이름, 끼니 요약 줄, 내 알레르기만 (표시 방식 1~4)
         CheckBox[] cMine = new CheckBox[20];
         TextBox tL, tR, tNeis, tAtpt, tSchool, tKma, tLat, tLon;
         Label lNeisState, lKmaState;
@@ -2020,27 +2024,37 @@ namespace BaejeongFlip
             gCorner.Controls.AddRange(new Control[] {
                 L("학교", 16, 26), tL = T(cfg.LeftText, 60, 26, 170), L("부서", 250, 26), tR = T(cfg.RightText, 294, 26, 186) });
 
-            // 급식 알레르기 표시 (기본: 표시 안 함)
-            var gAl = new GroupBox { Text = "급식 알레르기 표시 (기본: 표시 안 함)", Left = 12, Top = 180, Width = 496, Height = 232 };
-            string[] alNames = { "표시 안 함", "번호", "이름", "끼니 요약 줄", "내 알레르기만" };
-            int[] alX = { 16, 112, 176, 240, 360 }, alW = { 92, 62, 62, 116, 124 };
-            for (int ai = 0; ai < 5; ai++)
+            // 급식 알레르기 표시: 체크해야 세부 옵션이 나온다 (기본: 표시 안 함)
+            const int AlCollapsed = 52, AlExpanded = 270;
+            var gAl = new GroupBox { Text = "급식 알레르기", Left = 12, Top = 180, Width = 496, Height = cfg.AllergyMode > 0 ? AlExpanded : AlCollapsed };
+            cAlOn = C("급식 알레르기 표시 (기본: 표시 안 함)", cfg.AllergyMode > 0, 16, 22);
+            var pAl = new Panel { Left = 4, Top = 48, Width = 488, Height = AlExpanded - 52, Visible = cfg.AllergyMode > 0 };
+            string[] alNames = { "번호", "이름", "끼니 요약 줄", "내 알레르기만" };
+            int[] alX = { 12, 88, 166, 290 }, alW = { 70, 70, 118, 130 };
+            int selMode = cfg.AllergyMode > 0 ? cfg.AllergyMode : cfg.AllergyLast;
+            for (int ai = 0; ai < 4; ai++)
             {
-                rAllergy[ai] = new RadioButton { Text = alNames[ai], Left = alX[ai], Top = 22, Width = alW[ai], Height = 24, Checked = cfg.AllergyMode == ai };
-                gAl.Controls.Add(rAllergy[ai]);
+                rAllergy[ai] = new RadioButton { Text = alNames[ai], Left = alX[ai], Top = 2, Width = alW[ai], Height = 24, Checked = selMode == ai + 1 };
+                pAl.Controls.Add(rAllergy[ai]);
             }
-            gAl.Controls.Add(new Label { Text = "내 알레르기: 고른 항목은 붉게 강조됩니다.", Left = 16, Top = 52, Width = 470, Height = 18, ForeColor = SystemColors.GrayText });
-            gAl.Controls.Add(new Label { Text = "\"내 알레르기만\"은 고른 항목이 든 메뉴에만 이름을 표시합니다.", Left = 16, Top = 68, Width = 470, Height = 18, ForeColor = SystemColors.GrayText });
+            pAl.Controls.Add(new Label { Text = "내 알레르기: 고른 항목은 붉게 강조됩니다.", Left = 12, Top = 32, Width = 464, Height = 18, ForeColor = SystemColors.GrayText });
+            pAl.Controls.Add(new Label { Text = "\"내 알레르기만\"은 고른 항목이 든 메뉴에만 이름을 표시합니다.", Left = 12, Top = 48, Width = 464, Height = 18, ForeColor = SystemColors.GrayText });
             var mineSet = new HashSet<int>();
             foreach (var part in (cfg.AllergyMine ?? "").Split(',')) { int mn; if (int.TryParse(part.Trim(), out mn) && mn >= 1 && mn <= 19) mineSet.Add(mn); }
             for (int ai = 1; ai <= 19; ai++)
             {
                 int col = (ai - 1) % 5, row = (ai - 1) / 5;
-                cMine[ai] = new CheckBox { Text = ai + " " + Settings.AllergyNames[ai], Left = 16 + col * 94, Top = 94 + row * 24, Width = 92, Height = 22, Checked = mineSet.Contains(ai) };
-                gAl.Controls.Add(cMine[ai]);
+                cMine[ai] = new CheckBox { Text = ai + " " + Settings.AllergyNames[ai], Left = 12 + col * 94, Top = 74 + row * 24, Width = 92, Height = 22, Checked = mineSet.Contains(ai) };
+                pAl.Controls.Add(cMine[ai]);
             }
-            gAl.Controls.Add(new Label { Text = "알레르기 정보는 NEIS 급식 자료를 그대로 보여 줍니다.", Left = 16, Top = 194, Width = 470, Height = 18, ForeColor = SystemColors.GrayText });
-            gAl.Controls.Add(new Label { Text = "조리 사정에 따라 달라질 수 있으니 참고용으로만 봐 주세요.", Left = 16, Top = 210, Width = 470, Height = 18, ForeColor = SystemColors.GrayText });
+            pAl.Controls.Add(new Label { Text = "알레르기 정보는 NEIS 급식 자료를 그대로 보여 줍니다.", Left = 12, Top = 174, Width = 464, Height = 18, ForeColor = SystemColors.GrayText });
+            pAl.Controls.Add(new Label { Text = "조리 사정에 따라 달라질 수 있으니 참고용으로만 봐 주세요.", Left = 12, Top = 190, Width = 464, Height = 18, ForeColor = SystemColors.GrayText });
+            cAlOn.CheckedChanged += (s, e) =>
+            {
+                pAl.Visible = cAlOn.Checked;
+                gAl.Height = cAlOn.Checked ? AlExpanded : AlCollapsed;
+            };
+            gAl.Controls.AddRange(new Control[] { cAlOn, pAl });
 
             Button bNeisClear, bKmaClear, bFind;
             var gSchool = new GroupBox { Text = "학교 정보 · NEIS 교육정보 개방 포털", Left = 12, Top = 8, Width = 496, Height = 218 };
@@ -2274,7 +2288,10 @@ namespace BaejeongFlip
         {
             c.H24 = c24.Checked; c.ShowSeconds = cSec.Checked; c.ShowDate = cDate.Checked;
             c.ShowUpdateNotice = cNotice.Checked;
-            for (int ai = 0; ai < rAllergy.Length; ai++) if (rAllergy[ai].Checked) c.AllergyMode = ai;
+            int alSel = c.AllergyLast;
+            for (int ai = 0; ai < rAllergy.Length; ai++) if (rAllergy[ai].Checked) alSel = ai + 1;
+            c.AllergyLast = alSel;
+            c.AllergyMode = cAlOn.Checked ? alSel : 0;
             var mineList = new List<string>();
             for (int ai = 1; ai <= 19; ai++) if (cMine[ai].Checked) mineList.Add(ai.ToString());
             c.AllergyMine = string.Join(",", mineList.ToArray());
