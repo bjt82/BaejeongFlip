@@ -2304,6 +2304,33 @@ namespace BaejeongFlip
             tNeis.TextChanged += (s, e) => { if (tNeis.Text.Length > 0) { clearNeis = false; lNeisState.Text = "새 키로 교체"; } };
             tKma.TextChanged += (s, e) => { if (tKma.Text.Length > 0) { clearKma = false; lKmaState.Text = "새 키로 교체"; } };
 
+            // 쓰이지 않는 세부 항목은 흐리게 두지 않고 아예 감춘다 (인증키 칸만 흐리게 남겨 위치를 알 수 있게 함)
+            var origTop = new Dictionary<Control, int>();
+            foreach (var gg in new[] { gClock, gSchool, gW }) foreach (Control cc in gg.Controls) origTop[cc] = cc.Top;
+            Action reflow = () =>
+            {
+                bool photo = rPhoto.Checked;                                   // 사진 배경에서는 화면 크기를 쓰지 않음
+                foreach (Control c in gClock.Controls) if (origTop[c] >= 50) c.Visible = !photo;
+                gClock.Height = photo ? 62 : 94;
+                gCorner.Top = gClock.Bottom + 8; gAl.Top = gCorner.Bottom + 8;
+                bool sc = cSched.Checked;                                      // 일정을 끄면 넘김 간격·속도 줄을 감춤
+                foreach (Control c in gSchool.Controls)
+                {
+                    int t = origTop[c];
+                    if (t >= 75 && t < 100) c.Visible = sc;
+                    if (t >= 100) c.Top = t - (sc ? 0 : 34);
+                }
+                gSchool.Height = sc ? 218 : 184;
+                bool wOn = cWeather.Checked;                                   // 날씨를 끄면 서버·위치 줄을 감추고 인증키 줄만 남김
+                foreach (Control c in gW.Controls)
+                {
+                    int t = origTop[c];
+                    c.Visible = wOn || !((t >= 40 && t < 100) || t >= 160);
+                    if (t >= 100 && t < 160) c.Top = t - (wOn ? 0 : 58);
+                }
+                gW.Height = wOn ? 220 : 110;
+                gW.Top = gSchool.Bottom + 8;
+            };
             EventHandler sync = (s, e) =>
             {
                 tNeis.Enabled = bNeisClear.Enabled = tAtpt.Enabled = tSchool.Enabled = bFind.Enabled = cSched.Checked || cMeal.Checked;
@@ -2312,6 +2339,7 @@ namespace BaejeongFlip
                 tKma.Enabled = bKmaClear.Enabled = cWeather.Checked && rKma.Checked;
                 tDir.Enabled = bBrowse.Enabled = cSub.Enabled = cPhotoSec.Enabled = cPos.Enabled = cPSize.Enabled = rPhoto.Checked;
                 relayout();
+                reflow();
                 foreach (var mc in monCombos) mc.Enabled = rPhoto.Checked;
                 cStyle.Enabled = cPhDate.Enabled = cPhWeather.Enabled = cPhSched.Enabled = cPhMeal.Enabled = rPhoto.Checked;
                 cFit.Enabled = cFx.Enabled = rPhoto.Checked && cStyle.SelectedIndex == 0;       // 맞춤·효과는 한 장씩 넘기기에서만
