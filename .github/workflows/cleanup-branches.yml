@@ -1,0 +1,57 @@
+# 합쳐진 브랜치 자동 정리
+# main 에 변경이 올라올 때마다, 이미 main 에 모두 들어간 브랜치(main 보다 앞선 커밋이 0개)를 지웁니다.
+#  - 기본 브랜치, 보호된 브랜치, 열린 PR 이 있는 브랜치, gh-pages 는 지우지 않습니다.
+#  - 아직 합치지 않은 작업(main 보다 앞선 커밋이 있는 브랜치)은 건드리지 않습니다.
+#  - 주의: 커밋이 하나도 없는 새 브랜치(main 과 똑같은 지점)는 합쳐진 것으로 보여 지워질 수 있으니, 만든 뒤 바로 커밋해서 올리세요.
+#  - Actions 탭에서 이 워크플로를 직접 실행할 때 "지우지 않고 목록만 보기"를 고르면 지울 브랜치만 알려 줍니다.
+name: 브랜치 정리
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "지우지 않고 목록만 보기"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: cleanup-branches
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 합쳐진 브랜치 지우기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+          DRY: ${{ inputs.dry_run }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          deleted=0
+          while read -r b; do
+            [ -z "$b" ] && continue
+            if [ "$b" = "$DEFAULT" ] || [ "$b" = "gh-pages" ]; then continue; fi
+            ahead=$(gh api "repos/$REPO/compare/$DEFAULT...$b" --jq .ahead_by 2>/dev/null) || { echo "건너뜀: $b (비교 실패)"; continue; }
+            if [ "$ahead" != "0" ]; then echo "남김: $b (main 보다 $ahead 커밋 앞섬)"; continue; fi
+            open=$(gh api "repos/$REPO/pulls?state=open&head=$OWNER:$b" --jq length 2>/dev/null || echo 1)
+            if [ "$open" != "0" ]; then echo "남김: $b (열린 PR 있음)"; continue; fi
+            if [ "$DRY" = "true" ]; then
+              echo "지울 예정: $b"
+            elif gh api -X DELETE "repos/$REPO/git/refs/heads/$b" >/dev/null 2>&1; then
+              echo "지움: $b"; deleted=$((deleted+1))
+            else
+              echo "실패: $b"
+            fi
+          done < <(gh api --paginate "repos/$REPO/branches?per_page=100" --jq '.[] | select(.protected | not) | .name')
+          echo "정리 끝 (지운 브랜치: $deleted)"
