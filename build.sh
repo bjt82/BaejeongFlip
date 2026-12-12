@@ -8,7 +8,7 @@
 #   setup : 공개용과 함께 BaejeongFlip-<버전>-학교용-Setup.exe 도 만듦
 set -euo pipefail
 cd "$(dirname "$0")"
-VER=$(sed -n 's/.*AssemblyInformationalVersion("\([^"]*\)").*/\1/p' src/BaejeongFlip.cs)
+VER=$(sed -n 's/.*AssemblyInformationalVersion("\([^"]*\)").*/\1/p' src/AssemblyInfo.cs)
 REFDIR=.build/net48ref
 if [ ! -f "$REFDIR/build/.NETFramework/v4.8/mscorlib.dll" ]; then
   mkdir -p "$REFDIR"

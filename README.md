@@ -218,10 +218,9 @@ Linux에서 빌드할 때는 Mono 자체 라이브러리가 아니라 반드시 
 
 ## 새 버전 내기 (자동 릴리스)
 
-1. `src/BaejeongFlip.cs`에서 버전을 함께 올립니다. 같은 값으로 맞춰야 하고, `AssemblyInformationalVersion`과 `Version`이 다르면 자동 빌드가 실패합니다.
-   - `[assembly: AssemblyVersion("1.5.6.0")]`, `[assembly: AssemblyFileVersion("1.5.6.0")]`
-   - `[assembly: AssemblyInformationalVersion("1.5.6")]`
-   - `public const string AppName = "배정플립", Version = "1.5.6";`
+1. 버전을 함께 올립니다. 같은 값으로 맞춰야 하고, `AssemblyInformationalVersion`과 `Version`이 다르면 자동 빌드가 실패합니다.
+   - `src/AssemblyInfo.cs`: `[assembly: AssemblyVersion("1.5.6.0")]`, `[assembly: AssemblyFileVersion("1.5.6.0")]`, `[assembly: AssemblyInformationalVersion("1.5.6")]`
+   - `src/Settings.cs`: `public const string AppName = "배정플립", Version = "1.5.6";`
    - 버전은 `1.5.1`처럼 점으로 나눠 씁니다. 업데이트 버튼은 점으로 나뉜 숫자를 칸마다 비교하므로 `1.51`처럼 쓰면 `1.6`보다 높은 버전으로 인식됩니다.
    - 설치 파일(`installer/`)이나 문서만 바뀌었어도, 새 릴리스를 내려면 버전을 올려야 합니다. 같은 버전이면 아무것도 만들어지지 않습니다.
 2. `main`에 올리면 GitHub Actions(`.github/workflows/release.yml`)가 Windows에서 빌드하고, `v1.5.6` 같은 태그와 공개용 zip·설치 파일(Setup.exe)이 붙은 릴리스를 만듭니다.
@@ -231,11 +230,21 @@ Linux에서 빌드할 때는 Mono 자체 라이브러리가 아니라 반드시 
 ## 파일 구성
 
 ```
-src/BaejeongFlip.cs   화면 그리기, 화면보호기 창, 설정 창, 설치/제거 명령
-src/Info.cs           학사일정·급식(NEIS), 날씨(Open-Meteo, 기상청) 받아 오기와 저장
-src/Updater.cs        업데이트 확인·다운로드·검증 (GitHub 릴리스)
-src/Photo.cs          사진 배경 슬라이드쇼 (크로스페이드, EXIF 회전)
-src/Geo.cs            주소 → 위도·경도 (시·군·구 중심 좌표표, 통계청 2018 경계에서 계산)
+src/AssemblyInfo.cs        프로그램 정보와 버전
+src/Settings.cs            설정 값 읽기·저장 (레지스트리), 모니터별 역할
+src/Program.cs             시작 (명령줄 옵션), 설치·제거, 자체 시험, 그림 확인용 /render
+src/SaverForm.cs           화면보호기 창 (모니터마다 하나, 키·마우스 처리)
+src/ConfigForm.cs          설정 창 (탭 4개)
+src/SchoolSearchForm.cs    학교 찾기 창
+src/Renderer.cs            그리기 1/4: 플립 카드, 글꼴·글자 경로, 시계 카드, 번인 방지, 모서리 문구 자리
+src/Renderer.Info.cs       그리기 2/4: 날씨·일정·급식 띠, 알레르기 꾸밈 글자, 날씨 아이콘
+src/Renderer.Focus.cs      그리기 3/4: 시계 중심 화면
+src/Renderer.Layout.cs     그리기 4/4: 전체 배치, 사진 배경과 시계 판, 기본 화면, 모서리 문구·버전 표기
+src/Info.cs                학사일정·급식(NEIS), 날씨(Open-Meteo, 기상청) 받아 오기와 저장
+src/Updater.cs             업데이트 확인·다운로드·검증, 새 버전 알림 (GitHub 릴리스)
+src/Photo.cs               사진 배경 공통 도구, 한 장씩 넘기기 (효과 3가지, EXIF 회전)
+src/PhotoStyles.cs         사진 배경: 콜라주, 플립 타일
+src/Geo.cs                 주소 → 위도·경도 (시·군·구 중심 좌표표, 통계청 2018 경계에서 계산)
 installer/            설치하기.bat, 제거하기.bat (Windows 한글 CP949), 설치방법.txt (UTF-8), setup.nsi (설치 마법사, 업데이트 모드 포함)
 .github/workflows/    자동 릴리스 (버전이 바뀌면 빌드·태그·릴리스)
 docs/screenshots/     화면 예시
