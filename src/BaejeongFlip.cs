@@ -17,16 +17,16 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("배정고등학교 플립시계 화면보호기")]
 [assembly: AssemblyProduct("배정플립")]
 [assembly: AssemblyCompany("배정고등학교 교육연구부")]
-[assembly: AssemblyVersion("1.5.5.0")]
-[assembly: AssemblyFileVersion("1.5.5.0")]
-[assembly: AssemblyInformationalVersion("1.5.5")]
+[assembly: AssemblyVersion("1.5.6.0")]
+[assembly: AssemblyFileVersion("1.5.6.0")]
+[assembly: AssemblyInformationalVersion("1.5.6")]
 
 namespace BaejeongFlip
 {
     // ───────────────────────── 설정 ─────────────────────────
     class Settings
     {
-        public const string AppName = "배정플립", Version = "1.5.5";
+        public const string AppName = "배정플립", Version = "1.5.6";
         const string Key = @"Software\BaejeongFlip";
         const string OldKey = @"Software\FlipClockSaver";     // 이름을 바꾸기 전(플립시계) 설정 위치
         public bool H24 = true, ShowSeconds = false, ShowDate = true;
@@ -48,6 +48,12 @@ namespace BaejeongFlip
         public string KmaKey = "", Lat = "35.1390", Lon = "129.0690";   // 기본: 배정고등학교 (부산 남구 문현동)
         // 배경: 0 검은 바탕, 1 사진 배경 + 작은 시계 판
         public int BgMode = 0;
+        // 사진 배경에서 시계 판에 함께 보여 줄 정보 (기본: 시계만). 이미 사진 배경을 쓰던 PC는 지금 보이던 대로 유지
+        public bool PhotoShowDate = false, PhotoShowWeather = false, PhotoShowSched = false, PhotoShowMeal = false;
+        // 정보 받기가 필요한지: 기본 화면이나 사진 배경 중 한 곳이라도 쓰면 받는다
+        public bool NeedWeather { get { return ShowWeather || (BgMode == 1 && PhotoShowWeather); } }
+        public bool NeedSched { get { return ShowSchedule || (BgMode == 1 && PhotoShowSched); } }
+        public bool NeedMeal { get { return ShowMeal || (BgMode == 1 && PhotoShowMeal); } }
         public string PhotoDir = "";
         public bool PhotoSub = true;
         public int PhotoSec = 30;
@@ -98,6 +104,13 @@ namespace BaejeongFlip
                         s.Lat = S(k, "Lat", s.Lat);
                         s.Lon = S(k, "Lon", s.Lon);
                         s.BgMode = I(k, "BgMode", s.BgMode);
+                        // 사진 배경에 보일 정보: 저장된 값이 있으면 그대로, 없으면(이전 버전에서 올라온 경우)
+                        // 이미 사진 배경을 쓰던 PC는 지금 보이던 대로, 아니면 시계만
+                        bool oldPhoto = s.BgMode == 1;
+                        s.PhotoShowDate = B(k, "PhotoShowDate", oldPhoto && s.ShowDate);
+                        s.PhotoShowWeather = B(k, "PhotoShowWeather", oldPhoto && s.ShowWeather);
+                        s.PhotoShowSched = B(k, "PhotoShowSched", oldPhoto && s.ShowSchedule);
+                        s.PhotoShowMeal = B(k, "PhotoShowMeal", oldPhoto && s.ShowMeal);
                         s.PhotoDir = S(k, "PhotoDir", s.PhotoDir);
                         s.PhotoSub = B(k, "PhotoSub", s.PhotoSub);
                         s.PhotoSec = I(k, "PhotoSec", s.PhotoSec);
@@ -233,6 +246,10 @@ namespace BaejeongFlip
                     k.SetValue("Lat", Lat ?? "", RegistryValueKind.String);
                     k.SetValue("Lon", Lon ?? "", RegistryValueKind.String);
                     k.SetValue("BgMode", BgMode, RegistryValueKind.DWord);
+                    k.SetValue("PhotoShowDate", PhotoShowDate ? 1 : 0, RegistryValueKind.DWord);
+                    k.SetValue("PhotoShowWeather", PhotoShowWeather ? 1 : 0, RegistryValueKind.DWord);
+                    k.SetValue("PhotoShowSched", PhotoShowSched ? 1 : 0, RegistryValueKind.DWord);
+                    k.SetValue("PhotoShowMeal", PhotoShowMeal ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("PhotoDir", PhotoDir ?? "", RegistryValueKind.String);
                     k.SetValue("PhotoSub", PhotoSub ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("PhotoSec", PhotoSec, RegistryValueKind.DWord);
@@ -305,6 +322,11 @@ namespace BaejeongFlip
         readonly Random rng = new Random();
 
         PhotoShow photos;                     // 사진 배경 (BgMode == 1)
+        bool inPhotoPanel;                    // 사진 위 작은 시계 판을 그리는 중 (보여 줄 정보를 따로 고른 값으로 씀)
+        bool OnDate { get { return inPhotoPanel ? Cfg.PhotoShowDate : Cfg.ShowDate; } }
+        bool OnWeather { get { return inPhotoPanel ? Cfg.PhotoShowWeather : Cfg.ShowWeather; } }
+        bool OnSched { get { return inPhotoPanel ? Cfg.PhotoShowSched : Cfg.ShowSchedule; } }
+        bool OnMeal { get { return inPhotoPanel ? Cfg.PhotoShowMeal : Cfg.ShowMeal; } }
 
         public ClockRenderer(Settings cfg)
         {
@@ -623,7 +645,7 @@ namespace BaejeongFlip
             if (d == null) return v;
             DateTime today = shown.Date;
 
-            if (Cfg.ShowWeather && d.HasWeather)
+            if (OnWeather && d.HasWeather)
             {
                 DateTime at;
                 bool fresh = DateTime.TryParseExact(d.WeatherAt, "yyyyMMddHHmm", System.Globalization.CultureInfo.InvariantCulture,
@@ -637,7 +659,7 @@ namespace BaejeongFlip
                 }
             }
 
-            if (Cfg.ShowSchedule && d.Events != null)
+            if (OnSched && d.Events != null)
             {
                 var todays = new List<SchoolEvent>();
                 var ups = new List<SchoolEvent>();
@@ -682,7 +704,7 @@ namespace BaejeongFlip
                 if (v.Sched2.Count > 0) v.SchedLine2 = v.Sched2[0];
             }
 
-            if (Cfg.ShowMeal && d.Meals != null && d.Meals.Count > 0)
+            if (OnMeal && d.Meals != null && d.Meals.Count > 0)
             {
                 // 시간대별 급식 표시 (항상 오늘 기준)
                 //  - 13시 전: 오늘 중식·석식을 번갈아 (없는 끼니는 "오늘 중식 없음" 처럼 표시)
@@ -1317,7 +1339,7 @@ namespace BaejeongFlip
             float W = b.Width, H = b.Height;
             bool portrait = H > W * 1.05f;
             var v = BuildInfoView();
-            bool wOn = v.Weather != null, sOn = v.SchedLine1 != null, mOn = v.MealMenu != null, dOn = Cfg.ShowDate;
+            bool wOn = v.Weather != null, sOn = v.SchedLine1 != null, mOn = v.MealMenu != null, dOn = OnDate;
             float availW = W * 0.94f;
             float cx = b.X + W / 2f + drift.X * W * 0.25f;
             float shiftY = drift.Y * H * 0.2f;
@@ -1593,7 +1615,9 @@ namespace BaejeongFlip
                 }
                 var inner = RectangleF.Inflate(panel, -panel.Width * 0.025f, -panel.Height * 0.03f);
                 driftScale = 0f;                      // 판 안에서는 움직이지 않음 (판 자체가 움직임)
-                PaintContent(g, Rectangle.Round(inner), now);
+                inPhotoPanel = true;
+                try { PaintContent(g, Rectangle.Round(inner), now); }
+                finally { inPhotoPanel = false; }
                 DrawCorners(g, bounds, now, true);
             }
             else
@@ -1653,10 +1677,18 @@ namespace BaejeongFlip
             bool mealOn = view.MealMenu != null;
             int mealLines = mealOn ? MealLineCount(view, dh, W) : 0;
             // 세로로 다 들어가지 않으면 전체를 같은 비율로 줄임
-            float stackH = h * (1f + (topOn ? 0.16f : 0f) + (Cfg.ShowDate ? 0.18f : 0f))
-                         + dh * ((topOn ? 0.95f : 0f) + (Cfg.ShowDate ? 1f : 0f) + (mealOn ? 0.5f + mealLines * 0.5f : 0f));
+            bool dateOn = OnDate;
+            float stackH = h * (1f + (topOn ? 0.16f : 0f) + (dateOn ? 0.18f : 0f))
+                         + dh * ((topOn ? 0.95f : 0f) + (dateOn ? 1f : 0f) + (mealOn ? 0.5f + mealLines * 0.5f : 0f));
             float avail = Hs * 0.80f;
             if (stackH > avail) { float k = avail / stackH; h *= k; dh *= k; stackH = avail; }
+            else if (inPhotoPanel && !topOn && !mealOn)
+            {
+                // 시계(와 날짜)만 보일 때는 판이 휑하지 않도록 판 크기에 맞춰 키운다
+                float wide = Math.Max(ClockWidth(h), dateOn ? DateWidth(dh) : 0f);
+                float k = Math.Min(Math.Min(avail / stackH, W * 0.90f / wide), 2.6f);
+                if (k > 1f) { h *= k; dh *= k; stackH *= k; }
+            }
 
             float w = h * 0.7f;
             float cardGap = w * 0.06f, groupGap = w * 0.12f, colonW = h * 0.06f + w * 0.12f;
@@ -1678,12 +1710,12 @@ namespace BaejeongFlip
             if (topOn) DrawTopBand(g, view, ox, bandTop + topBandH / 2f, dh, Math.Min(W * 0.92f, Math.Max(clockW, W * 0.62f)), now);
             if (mealOn)
             {
-                float mealTop = top + h + (Cfg.ShowDate ? dateGapV + dh : 0f) + dh * 0.5f;
+                float mealTop = top + h + (dateOn ? dateGapV + dh : 0f) + dh * 0.5f;
                 DrawMealBand(g, view, ox, mealTop, dh, W, now);
             }
 
             DrawClockRow(g, ox, top, h, now);
-            if (Cfg.ShowDate) DrawDateRow(g, ox, top + h + dateGapV, dh, now);
+            if (dateOn) DrawDateRow(g, ox, top + h + dateGapV, dh, now);
         }
 
         // ── 시계 줄 / 날짜 줄 (기본 화면용) ──
@@ -1961,7 +1993,7 @@ namespace BaejeongFlip
     class ConfigForm : Form
     {
         CheckBox c24, cSec, cDate, cSched, cMeal, cWeather, cNotice;
-        CheckBox cAlOn;
+        CheckBox cAlOn, cPhDate, cPhWeather, cPhSched, cPhMeal;
         RadioButton[] rAllergy = new RadioButton[4];      // 번호, 이름, 끼니 요약 줄, 내 알레르기만 (표시 방식 1~4)
         CheckBox[] cMine = new CheckBox[20];
         TextBox tL, tR, tNeis, tAtpt, tSchool, tKma, tLat, tLon;
@@ -2093,7 +2125,7 @@ namespace BaejeongFlip
                 new Label { Text = "기본값: 배정고등학교", Left = 330, Top = 175, AutoSize = true, ForeColor = SystemColors.GrayText } });
 
             // 배경 사진
-            var gBg = new GroupBox { Text = "배경", Left = 12, Top = 8, Width = 496, Height = 272 };
+            var gBg = new GroupBox { Text = "배경", Left = 12, Top = 8, Width = 496, Height = 322 };
             Button bBrowse;
             cPhotoSec = Combo(110, 146, 100, PhotoSecNames, Array.IndexOf(PhotoSecChoices, cfg.PhotoSec), 1);
             cFit = Combo(320, 146, 162, new[] { "화면 채우기", "사진 전체 보이기" }, cfg.PhotoFit, 0);
@@ -2107,8 +2139,11 @@ namespace BaejeongFlip
                 cSub = C("하위 폴더 사진도 포함", cfg.PhotoSub, 110, 112),
                 L("사진 간격", 34, 146), cPhotoSec, L("맞춤", 270, 146), cFit,
                 L("시계 위치", 34, 180), cPos, L("크기", 320, 180), cPSize,
-                new Label { Text = "사진이 없거나 폴더를 찾을 수 없으면 검은 바탕으로 표시합니다.", Left = 34, Top = 220, AutoSize = true, ForeColor = SystemColors.GrayText },
-                new Label { Text = "지원 형식: JPG, PNG, BMP, GIF, TIFF (휴대폰 사진 회전 자동 반영)", Left = 34, Top = 244, AutoSize = true, ForeColor = SystemColors.GrayText } });
+                new Label { Text = "사진 배경일 때 시계 판에 함께 보일 정보 (기본: 시계만)", Left = 34, Top = 216, AutoSize = true },
+                cPhDate = C("날짜·요일", cfg.PhotoShowDate, 34, 240), cPhWeather = C("날씨", cfg.PhotoShowWeather, 150, 240),
+                cPhSched = C("학사일정", cfg.PhotoShowSched, 232, 240), cPhMeal = C("급식", cfg.PhotoShowMeal, 336, 240),
+                new Label { Text = "사진이 없거나 폴더를 찾을 수 없으면 검은 바탕으로 표시합니다.", Left = 34, Top = 274, AutoSize = true, ForeColor = SystemColors.GrayText },
+                new Label { Text = "지원 형식: JPG, PNG, BMP, GIF, TIFF (휴대폰 사진 회전 자동 반영)", Left = 34, Top = 296, AutoSize = true, ForeColor = SystemColors.GrayText } });
             bBrowse.Click += (s, e) =>
             {
                 using (var fb = new FolderBrowserDialog { Description = "화면보호기 배경으로 쓸 사진 폴더를 고르세요.", ShowNewFolderButton = false })
@@ -2305,6 +2340,7 @@ namespace BaejeongFlip
             if (tKma.Text.Trim().Length > 0) c.KmaKey = tKma.Text.Trim(); else if (clearKma) c.KmaKey = "";
             c.DisplaySize = Math.Max(0, cDisp.SelectedIndex);
             c.BgMode = rPhoto.Checked ? 1 : 0;
+            c.PhotoShowDate = cPhDate.Checked; c.PhotoShowWeather = cPhWeather.Checked; c.PhotoShowSched = cPhSched.Checked; c.PhotoShowMeal = cPhMeal.Checked;
             c.PhotoDir = tDir.Text.Trim(); c.PhotoSub = cSub.Checked;
             c.PhotoSec = PhotoSecChoices[Math.Max(0, cPhotoSec.SelectedIndex)];
             c.PhotoFit = Math.Max(0, cFit.SelectedIndex); c.PanelPos = Math.Max(0, cPos.SelectedIndex); c.PanelSize = Math.Max(0, cPSize.SelectedIndex);
@@ -2583,6 +2619,7 @@ namespace BaejeongFlip
             if (args.Length > 17 && args[17] != "-") Updater.SetNoticeForTest(args[17]);
             if (args.Length > 18) cfg.AllergyMode = int.Parse(args[18]);
             if (args.Length > 19) cfg.AllergyMine = args[19];
+            if (args.Length > 20) { cfg.PhotoShowDate = args[20].Contains("d"); cfg.PhotoShowWeather = args[20].Contains("w"); cfg.PhotoShowSched = args[20].Contains("s"); cfg.PhotoShowMeal = args[20].Contains("m"); }
             var r = new ClockRenderer(cfg);
             r.Update(t, -100000);
             if (args.Length > 7 && args[7] != "-") r.CornerOffsetMs = long.Parse(args[7]);

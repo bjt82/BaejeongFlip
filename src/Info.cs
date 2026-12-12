@@ -69,7 +69,7 @@ namespace BaejeongFlip
         /// 오래된 정보가 있으면 백그라운드에서 새로 받기 (동시에 한 번만)
         public static void RefreshIfStale(Settings cfg)
         {
-            if (!(cfg.ShowWeather || cfg.ShowSchedule || cfg.ShowMeal)) return;
+            if (!(cfg.NeedWeather || cfg.NeedSched || cfg.NeedMeal)) return;
             if (Interlocked.CompareExchange(ref running, 1, 0) != 0) return;
             ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -95,7 +95,7 @@ namespace BaejeongFlip
             bool changed = false;
             string stamp = DateTime.Now.ToString("yyyyMMddHHmm");
 
-            if (c.ShowWeather)
+            if (c.NeedWeather)
             {
                 string wkey = c.WeatherSource + "|" + c.Lat + "|" + c.Lon;
                 if (force || d.WeatherKey != wkey || Stale(d.WeatherAt, TimeSpan.FromMinutes(30), false))
@@ -112,13 +112,13 @@ namespace BaejeongFlip
                 else report.AppendLine("날씨: 최근에 받은 정보 사용");
             }
 
-            if (c.ShowSchedule || c.ShowMeal)
+            if (c.NeedSched || c.NeedMeal)
             {
                 string skey = c.AtptCode + "|" + c.SchoolCode + "|" + (c.NeisKey ?? "").Length + "|m2";   // m2: 급식에 알레르기 번호 포함
                 if (force || d.SchoolKey != skey || Stale(d.SchoolAt, TimeSpan.FromHours(3), true))
                 {
                     bool ok = true;
-                    if (c.ShowSchedule)
+                    if (c.NeedSched)
                     {
                         try
                         {
@@ -128,7 +128,7 @@ namespace BaejeongFlip
                         }
                         catch (Exception ex) { ok = false; report.AppendLine("학사일정: 실패 - " + Short(ex)); }
                     }
-                    if (c.ShowMeal)
+                    if (c.NeedMeal)
                     {
                         try
                         {
