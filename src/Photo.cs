@@ -64,7 +64,8 @@ namespace BaejeongFlip
         }
 
         // 사진을 화면 크기에 맞춰 한 번만 그려 둠 (매 프레임 축소하지 않도록)
-        public static Bitmap Render(string path, Size t, bool fit)
+        // fitMode: 0 화면 채우기(넘치는 부분은 잘림), 1 사진 전체(남는 곳은 검게), 2 자동(사진과 화면의 방향이 같으면 채우기, 다르면 사진 전체 + 흐린 배경)
+        public static Bitmap Render(string path, Size t, int fitMode)
         {
             byte[] data = File.ReadAllBytes(path);          // 파일을 잠그지 않도록 메모리로 읽음
             using (var ms = new MemoryStream(data))
@@ -81,6 +82,9 @@ namespace BaejeongFlip
                     g.SmoothingMode = SmoothingMode.HighQuality;
                     ia.SetWrapMode(WrapMode.TileFlipXY);      // 가장자리 번짐 방지
                     float sx = t.Width / (float)img.Width, sy = t.Height / (float)img.Height;
+                    bool sameShape = (img.Width >= img.Height) == (t.Width >= t.Height);
+                    bool fit = fitMode == 1 || (fitMode == 2 && !sameShape);
+                    if (fitMode == 2 && !sameShape) DrawBlurBackdrop(g, img, t);   // 검은 띠 대신 같은 사진을 흐리게 키워 깔기
                     float sc = fit ? Math.Min(sx, sy) : Math.Max(sx, sy);
                     float w = img.Width * sc, h = img.Height * sc;
                     var dest = new Rectangle((int)Math.Round((t.Width - w) / 2f), (int)Math.Round((t.Height - h) / 2f),
@@ -89,6 +93,79 @@ namespace BaejeongFlip
                 }
                 return bmp;
             }
+        }
+
+        // 같은 사진을 화면을 채우도록 작게 줄인 뒤, 부드럽게(쌍선형) 키워서 흐린 배경으로 깔고 조금 어둡게 함
+        // (그리기 라이브러리의 확대 방식에 따라 네모가 보이지 않도록 직접 계산)
+        static void DrawBlurBackdrop(Graphics g, Image img, Size t)
+        {
+            int bw = Math.Max(8, t.Width / 24), bh = Math.Max(8, t.Height / 24);
+            using (var small = new Bitmap(bw, bh, PixelFormat.Format32bppPArgb))
+            {
+                using (var sg = Graphics.FromImage(small))
+                {
+                    sg.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                    float k = Math.Max(bw / (float)img.Width, bh / (float)img.Height);
+                    float w = img.Width * k, h = img.Height * k;
+                    sg.DrawImage(img, new RectangleF((bw - w) / 2f, (bh - h) / 2f, w, h));
+                }
+                var sd = small.LockBits(new Rectangle(0, 0, bw, bh), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+                var src = new int[bw * bh];
+                System.Runtime.InteropServices.Marshal.Copy(sd.Scan0, src, 0, src.Length);
+                small.UnlockBits(sd);
+                var dst = new int[t.Width * t.Height];
+                const int Dark = 160;                                    // 어둡게 (0~255, 클수록 밝음)
+                for (int y = 0; y < t.Height; y++)
+                {
+                    float fy = (y + 0.5f) * bh / t.Height - 0.5f;
+                    int y0 = Math.Max(0, Math.Min(bh - 1, (int)Math.Floor(fy))), y1 = Math.Min(bh - 1, y0 + 1);
+                    float wy = Math.Max(0f, Math.Min(1f, fy - y0));
+                    for (int x = 0; x < t.Width; x++)
+                    {
+                        float fx2 = (x + 0.5f) * bw / t.Width - 0.5f;
+                        int x0 = Math.Max(0, Math.Min(bw - 1, (int)Math.Floor(fx2))), x1 = Math.Min(bw - 1, x0 + 1);
+                        float wx = Math.Max(0f, Math.Min(1f, fx2 - x0));
+                        int c00 = src[y0 * bw + x0], c10 = src[y0 * bw + x1], c01 = src[y1 * bw + x0], c11 = src[y1 * bw + x1];
+                        int r = 0, gg = 0, bb = 0;
+                        for (int ch = 0; ch < 3; ch++)
+                        {
+                            int sh = ch * 8;
+                            float v = (((c00 >> sh) & 255) * (1 - wx) + ((c10 >> sh) & 255) * wx) * (1 - wy)
+                                    + (((c01 >> sh) & 255) * (1 - wx) + ((c11 >> sh) & 255) * wx) * wy;
+                            int iv = (int)(v * Dark / 255f);
+                            if (ch == 0) bb = iv; else if (ch == 1) gg = iv; else r = iv;
+                        }
+                        dst[y * t.Width + x] = unchecked((int)0xFF000000) | (r << 16) | (gg << 8) | bb;
+                    }
+                }
+                using (var back = new Bitmap(t.Width, t.Height, PixelFormat.Format32bppPArgb))
+                {
+                    var bd = back.LockBits(new Rectangle(0, 0, t.Width, t.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+                    System.Runtime.InteropServices.Marshal.Copy(dst, 0, bd.Scan0, dst.Length);
+                    back.UnlockBits(bd);
+                    g.CompositingMode = CompositingMode.SourceCopy;
+                    g.DrawImage(back, 0, 0, t.Width, t.Height);
+                    g.CompositingMode = CompositingMode.SourceOver;
+                }
+            }
+        }
+
+        // 사진이 가로형이면 true (휴대폰 회전 정보 반영). 읽을 수 없으면 true
+        public static bool IsLandscape(string path)
+        {
+            try
+            {
+                byte[] data = File.ReadAllBytes(path);
+                using (var ms = new MemoryStream(data))
+                using (var img = Image.FromStream(ms, false, false))
+                {
+                    int o = JpegOrientation(data);
+                    bool swap = o >= 5 && o <= 8;
+                    int w = swap ? img.Height : img.Width, h = swap ? img.Width : img.Height;
+                    return w >= h;
+                }
+            }
+            catch { return true; }
         }
 
         // box 안에 그리기. cover=true 면 box 를 꽉 채우도록 잘라서(타일용), false 면 비율을 지켜 box 안에 들어가게(콜라주용, 결과 크기는 사진 비율)
@@ -194,7 +271,8 @@ namespace BaejeongFlip
         const int SlideMs = 1000;           // 옆으로 밀기
 
         readonly string dir;
-        readonly bool includeSub, fit;
+        readonly bool includeSub;
+        readonly int fit;                   // 맞춤: 0 채우기, 1 사진 전체, 2 자동
         readonly int fx;                    // 넘기는 효과: 0 부드럽게 겹치기, 1 옆으로 밀기, 2 천천히 확대하며 겹치기
         long lastZoomFrame;
         readonly long intervalMs;
@@ -215,7 +293,7 @@ namespace BaejeongFlip
         int loading;
         volatile bool noPhotos;
 
-        public PhotoShow(string dir, bool includeSub, bool fit, int intervalSec, int fx)
+        public PhotoShow(string dir, bool includeSub, int fit, int intervalSec, int fx)
         {
             this.fx = fx;
             this.dir = dir;

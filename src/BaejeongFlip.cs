@@ -57,7 +57,7 @@ namespace BaejeongFlip
         public string PhotoDir = "";
         public bool PhotoSub = true;
         public int PhotoSec = 30;
-        public int PhotoFit = 0;                      // 0 화면 채우기(가장자리 잘림), 1 사진 전체 보이기
+        public int PhotoFit = 2;                      // 0 화면 채우기(가장자리 잘림), 1 사진 전체 보이기, 2 자동(방향이 다르면 사진 전체 + 흐린 배경)
         public int PanelPos = 2;                      // 0 오른쪽 아래, 1 왼쪽 아래, 2 10분마다 번갈아
         public int PanelSize = 1;                     // 0 작게, 1 보통, 2 크게, 3 아주 작게 (귀퉁이에 시계만)
         public int PhotoStyle = 0;                    // 사진 보여 주는 방식: 0 한 장씩 넘기기, 1 콜라주, 2 플립 타일
@@ -1691,8 +1691,17 @@ namespace BaejeongFlip
         RectangleF PanelRect(Rectangle b, long now)
         {
             float[] sizes = { 0.34f, 0.42f, 0.50f, 0.20f };
-            float f = sizes[Math.Max(0, Math.Min(3, Cfg.PanelSize))];
+            int si = Math.Max(0, Math.Min(3, Cfg.PanelSize));
+            float f = sizes[si];
             float pw = b.Width * f, ph = b.Height * f;
+            if (b.Height > b.Width)
+            {
+                // 세로 모니터: 판을 가로로 넓게 만들어 시계가 작아지지 않게 함 (정보가 있으면 조금 더 높게)
+                float[] pws = { 0.64f, 0.78f, 0.90f, 0.38f };
+                bool info = si != 3 && (Cfg.PhotoShowWeather || Cfg.PhotoShowSched || Cfg.PhotoShowMeal || Cfg.PhotoShowDate);
+                pw = b.Width * pws[si];
+                ph = Math.Min(b.Height * 0.5f, pw * (info ? 0.85f : 0.56f));
+            }
             float m = Math.Min(b.Width, b.Height) * (Cfg.PanelSize == 3 ? 0.022f : 0.035f);
             bool left = PanelLeft(now);
             float dx = Math.Abs(drift.X) * b.Width * 0.35f, dy = Math.Abs(drift.Y) * b.Height * 0.35f;
@@ -2211,7 +2220,7 @@ namespace BaejeongFlip
             var gBg = new GroupBox { Text = "배경", Left = 12, Top = 8, Width = 496, Height = 394 };
             Button bBrowse;
             cPhotoSec = Combo(110, 146, 100, PhotoSecNames, Array.IndexOf(PhotoSecChoices, cfg.PhotoSec), 1);
-            cFit = Combo(320, 146, 162, new[] { "화면 채우기", "사진 전체 보이기" }, cfg.PhotoFit, 0);
+            cFit = Combo(320, 146, 162, new[] { "화면 채우기", "사진 전체 보이기", "자동 (권장)" }, cfg.PhotoFit, 2);
             cStyle = Combo(110, 180, 170, new[] { "한 장씩 넘기기", "콜라주 (겹쳐 쌓기)", "플립 타일 (바둑판)" }, cfg.PhotoStyle, 0);
             cFx = Combo(370, 180, 112, new[] { "겹치기", "밀기", "천천히 확대" }, cfg.PhotoFx, 0);
             cPos = Combo(110, 214, 170, new[] { "오른쪽 아래", "왼쪽 아래", "10분마다 번갈아" }, cfg.PanelPos, 2);

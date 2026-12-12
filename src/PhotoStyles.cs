@@ -17,9 +17,9 @@ namespace BaejeongFlip
             int sec = Math.Max(5, c.PhotoSec);
             switch (c.PhotoStyle)
             {
-                case 1: return new PhotoCollage(c.PhotoDir, c.PhotoSub, sec, c.PhotoFit == 1, c.PhotoFx);
-                case 2: return new PhotoTiles(c.PhotoDir, c.PhotoSub, sec, c.PhotoFit == 1, c.PhotoFx);
-                default: return new PhotoShow(c.PhotoDir, c.PhotoSub, c.PhotoFit == 1, sec, c.PhotoFx);
+                case 1: return new PhotoCollage(c.PhotoDir, c.PhotoSub, sec, c.PhotoFit, c.PhotoFx);
+                case 2: return new PhotoTiles(c.PhotoDir, c.PhotoSub, sec, c.PhotoFit, c.PhotoFx);
+                default: return new PhotoShow(c.PhotoDir, c.PhotoSub, c.PhotoFit, sec, c.PhotoFx);
             }
         }
     }
@@ -28,8 +28,8 @@ namespace BaejeongFlip
     abstract class MultiPhoto : IPhotoShow
     {
         protected readonly string dir;
-        protected readonly bool includeSub, fit;
-        protected readonly int fx, minPhotos;
+        protected readonly bool includeSub;
+        protected readonly int fit, fx, minPhotos;
         protected readonly long intervalMs;
         protected readonly Random rng = new Random();
         protected List<string> files;               // 읽기가 끝나면 채워짐
@@ -39,7 +39,7 @@ namespace BaejeongFlip
         int scanState;                              // 0 안 함, 1 읽는 중, 2 끝
         volatile bool noPhotos;
 
-        protected MultiPhoto(string dir, bool includeSub, int sec, bool fit, int fx, int minPhotos)
+        protected MultiPhoto(string dir, bool includeSub, int sec, int fit, int fx, int minPhotos)
         {
             this.dir = dir; this.includeSub = includeSub; this.fit = fit; this.fx = fx; this.minPhotos = minPhotos;
             intervalMs = Math.Max(5, sec) * 1000L;
@@ -72,6 +72,30 @@ namespace BaejeongFlip
             lock (files)
             {
                 if (pos >= files.Count) { pos = 0; PhotoLib.Shuffle(files, rng); }
+                return files[pos++];
+            }
+        }
+
+        readonly Dictionary<string, bool> landscapeCache = new Dictionary<string, bool>();
+
+        // 칸 모양(가로/세로)에 맞는 방향의 사진을 우선 고름. 앞쪽 12장 안에 없으면 그냥 다음 사진
+        protected string NextPathFor(bool wantLandscape)
+        {
+            lock (files)
+            {
+                if (pos >= files.Count) { pos = 0; PhotoLib.Shuffle(files, rng); }
+                int tries = Math.Min(12, files.Count - pos);
+                for (int i = 0; i < tries; i++)
+                {
+                    string cand = files[pos + i];
+                    bool land;
+                    if (!landscapeCache.TryGetValue(cand, out land)) { land = PhotoLib.IsLandscape(cand); landscapeCache[cand] = land; }
+                    if (land == wantLandscape)
+                    {
+                        files[pos + i] = files[pos]; files[pos] = cand;          // 고른 사진을 지금 차례로 당김
+                        return files[pos++];
+                    }
+                }
                 return files[pos++];
             }
         }
@@ -144,7 +168,7 @@ namespace BaejeongFlip
         const int DropMs = 800;
         bool started;
 
-        public PhotoCollage(string dir, bool sub, int sec, bool fit, int fx) : base(dir, sub, sec, fit, fx, 3) { }
+        public PhotoCollage(string dir, bool sub, int sec, int fit, int fx) : base(dir, sub, sec, fit, fx, 3) { }
 
         public override bool HasImage { get { lock (cards) return cards.Count > 0; } }
         public override bool Fading
@@ -333,7 +357,7 @@ namespace BaejeongFlip
         const int FlipMs = 900;
         bool started;
 
-        public PhotoTiles(string dir, bool sub, int sec, bool fit, int fx) : base(dir, sub, sec, fit, fx, 4) { }
+        public PhotoTiles(string dir, bool sub, int sec, int fit, int fx) : base(dir, sub, sec, fit, fx, 4) { }
 
         public override bool HasImage { get { lock (tiles) foreach (var t in tiles) if (t.Img != null || t.Next != null) return true; return false; } }
         public override bool Fading
@@ -408,7 +432,7 @@ namespace BaejeongFlip
                 {
                     try
                     {
-                        var bmp = PhotoLib.RenderBox(NextPath(), r.Size, true);
+                        var bmp = PhotoLib.RenderBox(NextPathFor(r.Width >= r.Height), r.Size, true);
                         lock (ready) ready.Enqueue(new KeyValuePair<int, Bitmap>(idx, bmp));
                     }
                     catch { }
@@ -485,9 +509,9 @@ namespace BaejeongFlip
         protected override void PrepareSync(Size size)
         {
             target = size; started = true; Layout(size); wantInitial = 0;
-            foreach (var t in tiles) t.Img = PhotoLib.RenderBox(NextPath(), t.R.Size, true);
+            foreach (var t in tiles) t.Img = PhotoLib.RenderBox(NextPathFor(t.R.Width >= t.R.Height), t.R.Size, true);
             // 그림 확인용: 한 칸은 넘어가는 중간 장면으로
-            if (FlipDemo) { var t0 = tiles[1]; t0.Next = PhotoLib.RenderBox(NextPath(), t0.R.Size, true); t0.FlipStart = 0; }
+            if (FlipDemo) { var t0 = tiles[1]; t0.Next = PhotoLib.RenderBox(NextPathFor(t0.R.Width >= t0.R.Height), t0.R.Size, true); t0.FlipStart = 0; }
         }
 
         public static bool FlipDemo;      // 시험 그림용: 한 칸을 넘어가는 중간으로 그림 (now 를 FlipMs*0.35 로 그릴 때)
