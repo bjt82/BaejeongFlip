@@ -2181,39 +2181,50 @@ namespace BaejeongFlip
                 L("위도", 32, 172), tLat = T(cfg.Lat, 70, 172, 90), L("경도", 176, 172), tLon = T(cfg.Lon, 214, 172, 100),
                 new Label { Text = "기본값: 배정고등학교", Left = 330, Top = 175, AutoSize = true, ForeColor = SystemColors.GrayText } });
 
-            // 배경: "사진 배경"을 고르면 사진·시계 판·모니터 관련 항목이 아래에 펼쳐진다
+            // 배경: "사진 배경"을 고르면 필요한 항목만 한 줄씩 아래에 펼쳐진다 (한 장씩 넘기기가 아니면 맞춤·효과 줄은 숨김)
             var gBg = new GroupBox { Text = "배경", Left = 12, Top = 8, Width = 496, Height = 80 };
             Button bBrowse;
             var pPhoto = new Panel { Left = 0, Top = 72, Width = 494, Visible = false };
-            cPhotoSec = Combo(110, 66, 100, PhotoSecNames, Array.IndexOf(PhotoSecChoices, cfg.PhotoSec), 1);
-            cFit = Combo(320, 66, 162, new[] { "화면 채우기", "사진 전체 보이기", "자동 (권장)" }, cfg.PhotoFit, 2);
-            cStyle = Combo(110, 100, 170, new[] { "한 장씩 넘기기", "콜라주 (겹쳐 쌓기)", "플립 타일 (바둑판)" }, cfg.PhotoStyle, 0);
-            cFx = Combo(370, 100, 112, new[] { "겹치기", "밀기", "천천히 확대" }, cfg.PhotoFx, 0);
-            cPos = Combo(110, 134, 170, new[] { "오른쪽 아래", "왼쪽 아래", "10분마다 번갈아" }, cfg.PanelPos, 2);
-            cPSize = Combo(370, 134, 112, new[] { "아주 작게", "작게", "보통", "크게" }, Math.Max(0, Array.IndexOf(PanelSizeVals, cfg.PanelSize)), 2);
             gBg.Controls.AddRange(new Control[] {
-                new RadioButton { Text = "검은 바탕 (화면 가득 플립시계)", Left = 16, Top = 22, AutoSize = true, Checked = cfg.BgMode != 1 },
-                rPhoto = new RadioButton { Text = "사진 배경 (사진 위에 작은 시계 판)", Left = 16, Top = 48, AutoSize = true, Checked = cfg.BgMode == 1 } });
-            pPhoto.Controls.AddRange(new Control[] {
-                L("사진 폴더", 34, 8), tDir = T(cfg.PhotoDir, 110, 6, 290),
-                bBrowse = new Button { Text = "찾아보기", Left = 406, Top = 4, Width = 76, Height = 26 },
-                cSub = C("하위 폴더 사진도 포함", cfg.PhotoSub, 110, 36),
-                L("사진 간격", 34, 70), cPhotoSec, L("맞춤", 270, 70), cFit,
-                L("방식", 34, 104), cStyle, L("효과", 320, 104), cFx,
-                L("시계 위치", 34, 138), cPos, L("크기", 320, 138), cPSize,
-                new Label { Text = "시계 판에 함께 보일 정보 (기본: 시계만)", Left = 34, Top = 174, AutoSize = true },
-                cPhDate = C("날짜·요일", cfg.PhotoShowDate, 34, 196), cPhWeather = C("날씨", cfg.PhotoShowWeather, 150, 196),
-                cPhSched = C("학사일정", cfg.PhotoShowSched, 232, 196), cPhMeal = C("급식", cfg.PhotoShowMeal, 336, 196) });
-            int pEnd = 226;                                                  // 지금까지의 맨 아래 (패널 안 좌표)
+                new RadioButton { Text = "검은 바탕 (플립시계만)", Left = 16, Top = 22, AutoSize = true, Checked = cfg.BgMode != 1 },
+                rPhoto = new RadioButton { Text = "사진 배경", Left = 16, Top = 48, AutoSize = true, Checked = cfg.BgMode == 1 } });
+            Func<Panel> newRow = () => { var r = new Panel { Left = 0, Width = 494, Height = 30 }; pPhoto.Controls.Add(r); return r; };
+            var rows = new List<Panel>();
+            Func<Panel> addRow = () => { var r = newRow(); rows.Add(r); return r; };
 
-            // 모니터가 둘 이상이면 모니터별 역할(시계와 사진 / 시계만 / 사진만 / 검은 화면)도 여기서 고른다
+            var rowFolder = addRow();
+            rowFolder.Controls.AddRange(new Control[] { L("사진 폴더", 34, 8), tDir = T(cfg.PhotoDir, 110, 4, 290),
+                bBrowse = new Button { Text = "찾아보기", Left = 406, Top = 2, Width = 76, Height = 26 } });
+            var rowSub = addRow();
+            cPhotoSec = Combo(380, 4, 102, PhotoSecNames, Array.IndexOf(PhotoSecChoices, cfg.PhotoSec), 1);
+            rowSub.Controls.AddRange(new Control[] { cSub = C("하위 폴더 포함", cfg.PhotoSub, 110, 6), L("바뀌는 간격", 290, 8), cPhotoSec });
+            var rowStyle = addRow();
+            cStyle = Combo(110, 4, 200, new[] { "한 장씩 넘기기", "콜라주 (겹쳐 쌓기)", "플립 타일 (바둑판)" }, cfg.PhotoStyle, 0);
+            rowStyle.Controls.AddRange(new Control[] { L("보여 주기", 34, 8), cStyle });
+            var rowFit = addRow();                                            // 한 장씩 넘기기일 때만 보임
+            cFit = Combo(110, 4, 140, new[] { "화면 채우기", "사진 전체 보이기", "자동 (권장)" }, cfg.PhotoFit, 2);
+            cFx = Combo(370, 4, 112, new[] { "겹치기", "밀기", "천천히 확대" }, cfg.PhotoFx, 0);
+            rowFit.Controls.AddRange(new Control[] { L("맞춤", 34, 8), cFit, L("효과", 320, 8), cFx });
+            var rowClock = addRow();
+            cPos = Combo(110, 4, 140, new[] { "오른쪽 아래", "왼쪽 아래", "10분마다 번갈아" }, cfg.PanelPos, 2);
+            cPSize = Combo(370, 4, 112, new[] { "아주 작게", "작게", "보통", "크게" }, Math.Max(0, Array.IndexOf(PanelSizeVals, cfg.PanelSize)), 2);
+            rowClock.Controls.AddRange(new Control[] { L("시계 판", 34, 8), cPos, L("크기", 320, 8), cPSize });
+            var rowInfo = addRow();
+            rowInfo.Controls.AddRange(new Control[] { L("판에 보일 정보", 34, 8),
+                cPhDate = C("날짜", cfg.PhotoShowDate, 140, 6), cPhWeather = C("날씨", cfg.PhotoShowWeather, 215, 6),
+                cPhSched = C("일정", cfg.PhotoShowSched, 290, 6), cPhMeal = C("급식", cfg.PhotoShowMeal, 365, 6) });
+
+            // 모니터가 둘 이상이면 모니터별 역할도 같은 곳에서 고른다
             var screens = Screen.AllScreens;
+            Panel rowMon = null;
             if (screens.Length >= 2)
             {
-                pPhoto.Controls.Add(new Label { Text = "모니터별 화면", Left = 34, Top = pEnd + 4, AutoSize = true, Font = new Font(Font, FontStyle.Bold) });
-                var bId = new Button { Text = "모니터 번호 확인", Left = 330, Top = pEnd, Width = 152, Height = 26 };
+                rowMon = new Panel { Left = 0, Width = 494, Height = 34 + screens.Length * 28 };
+                pPhoto.Controls.Add(rowMon);
+                rowMon.Controls.Add(new Label { Text = "모니터별 화면", Left = 34, Top = 8, AutoSize = true, Font = new Font(Font, FontStyle.Bold) });
+                var bId = new Button { Text = "번호 확인", Left = 380, Top = 2, Width = 102, Height = 26 };
                 bId.Click += (s, e) => ShowMonitorNumbers();
-                pPhoto.Controls.Add(bId);
+                rowMon.Controls.Add(bId);
                 var saved = Settings.ParseRoles(cfg.MonitorRoles);
                 for (int mi = 0; mi < screens.Length; mi++)
                 {
@@ -2223,19 +2234,29 @@ namespace BaejeongFlip
                     string shape = sc.Bounds.Height > sc.Bounds.Width ? "세로" : "가로";
                     int role = 0;
                     foreach (var kv in saved) if (string.Equals(kv.Key, sc.DeviceName, StringComparison.OrdinalIgnoreCase)) role = kv.Value;
-                    int my = pEnd + 30 + mi * 28;
+                    int my = 32 + mi * 28;
                     var cb = Combo(250, my, 232, new[] { "시계와 사진", "시계만 (검은 바탕)", "사진만 (시계 없음)", "검은 화면" }, role, 0);
                     monCombos.Add(cb); monDevices.Add(sc.DeviceName);
-                    pPhoto.Controls.Add(new Label { Text = num + "번 · " + sc.Bounds.Width + "×" + sc.Bounds.Height + " " + shape + (sc.Primary ? " (주)" : ""), Left = 50, Top = my + 3, Width = 196, Height = 22 });
-                    pPhoto.Controls.Add(cb);
+                    rowMon.Controls.Add(new Label { Text = num + "번 · " + sc.Bounds.Width + "×" + sc.Bounds.Height + " " + shape + (sc.Primary ? " (주)" : ""), Left = 50, Top = my + 3, Width = 196, Height = 22 });
+                    rowMon.Controls.Add(cb);
                 }
-                pEnd += 30 + screens.Length * 28 + 4;
+                rows.Add(rowMon);
             }
-            pPhoto.Controls.Add(new Label { Text = "맞춤·효과는 한 장씩 넘기기에서만 쓰이고, 사진이 적으면 한 장씩 넘깁니다.", Left = 34, Top = pEnd + 2, Width = 450, Height = 18, ForeColor = SystemColors.GrayText });
-            pPhoto.Controls.Add(new Label { Text = "사진이 없거나 폴더를 찾을 수 없으면 검은 바탕으로 표시합니다.", Left = 34, Top = pEnd + 22, Width = 450, Height = 18, ForeColor = SystemColors.GrayText });
-            pPhoto.Height = pEnd + 44;
-            int bgFullH = pPhoto.Top + pPhoto.Height + 6;
             gBg.Controls.Add(pPhoto);
+            // 보이는 줄만 위에서부터 차례로 쌓아 높이를 맞춤
+            Action relayout = () =>
+            {
+                int y = 4;
+                foreach (var r in rows)
+                {
+                    bool show = r != rowFit || cStyle.SelectedIndex == 0;
+                    r.Visible = show;
+                    if (show) { r.Top = y; y += r.Height + 2; }
+                }
+                pPhoto.Height = y + 2;
+                pPhoto.Visible = rPhoto.Checked;
+                gBg.Height = rPhoto.Checked ? pPhoto.Top + pPhoto.Height + 6 : 80;
+            };
             bBrowse.Click += (s, e) =>
             {
                 using (var fb = new FolderBrowserDialog { Description = "화면보호기 배경으로 쓸 사진 폴더를 고르세요.", ShowNewFolderButton = false })
@@ -2290,8 +2311,7 @@ namespace BaejeongFlip
                 rMeteo.Enabled = rKma.Enabled = tLat.Enabled = tLon.Enabled = cWeather.Checked;
                 tKma.Enabled = bKmaClear.Enabled = cWeather.Checked && rKma.Checked;
                 tDir.Enabled = bBrowse.Enabled = cSub.Enabled = cPhotoSec.Enabled = cPos.Enabled = cPSize.Enabled = rPhoto.Checked;
-                pPhoto.Visible = rPhoto.Checked;
-                gBg.Height = rPhoto.Checked ? bgFullH : 80;
+                relayout();
                 foreach (var mc in monCombos) mc.Enabled = rPhoto.Checked;
                 cStyle.Enabled = cPhDate.Enabled = cPhWeather.Enabled = cPhSched.Enabled = cPhMeal.Enabled = rPhoto.Checked;
                 cFit.Enabled = cFx.Enabled = rPhoto.Checked && cStyle.SelectedIndex == 0;       // 맞춤·효과는 한 장씩 넘기기에서만
