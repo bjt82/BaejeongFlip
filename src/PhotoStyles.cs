@@ -147,26 +147,21 @@ namespace BaejeongFlip
     }
 
     // ───────────────────────── 콜라주 ─────────────────────────
-    // 사진 몇 장이 약간 기울어진 인화 사진처럼 겹쳐 있고, 새 사진이 맨 위로 떨어지듯 얹힙니다.
+    // 인화 사진이 계속 쌓입니다. 새 사진은 이미 있는 사진을 완전히 덮지 않고, 빈 곳을 찾아 엇갈리게 얹힙니다.
+    // 오래된 사진은 지워지지 않고 아래에 남으며, 장수가 한도를 넘을 때만 가장 아래의 사진부터 치웁니다.
     class PhotoCollage : MultiPhoto
     {
-        class Card { public Bitmap Img; public int Slot; public float Cx, Cy; public long Born; public Card Replaces; }
-
-        static readonly float[][] Slots = {
-            new[] { 0.27f, 0.31f }, new[] { 0.73f, 0.27f }, new[] { 0.50f, 0.52f }, new[] { 0.26f, 0.73f }, new[] { 0.74f, 0.71f } };
-        // 세로 화면: 카드를 크게 하고 위아래로 엇갈려 쌓음
-        static readonly float[][] SlotsPortrait = {
-            new[] { 0.36f, 0.13f }, new[] { 0.64f, 0.30f }, new[] { 0.38f, 0.48f }, new[] { 0.62f, 0.66f }, new[] { 0.40f, 0.84f } };
-        bool Portrait { get { return target.Height > target.Width; } }
+        class Card { public Bitmap Img; public float Cx, Cy; public long Born; }
 
         readonly List<Card> cards = new List<Card>();          // 아래→위 순서
         readonly Queue<Card> ready = new Queue<Card>();
-        int count = 5;                                         // 한 번에 보이는 장 수
+        int maxCards = 18;                                     // 한꺼번에 쌓아 두는 최대 장수
         int loading, wantInitial;
         long lastAdd;
         volatile bool forceNext;
         const int DropMs = 800;
         bool started;
+        long clockNow;
 
         public PhotoCollage(string dir, bool sub, int sec, int fit, int fx) : base(dir, sub, sec, fit, fx, 3) { }
 
@@ -184,7 +179,6 @@ namespace BaejeongFlip
                 return false;
             }
         }
-        long clockNow;
 
         protected override bool TickMulti(long now, Size size)
         {
@@ -194,8 +188,8 @@ namespace BaejeongFlip
             if (!started)
             {
                 started = true;
-                count = Math.Min(5, files.Count);
-                wantInitial = count;
+                maxCards = Math.Min(18, Math.Max(6, files.Count * 2));
+                wantInitial = Math.Min(6, maxCards);               // 처음에는 몇 장을 빠르게 깔아 둠
                 lastAdd = now;
             }
             lock (ready)
@@ -206,31 +200,12 @@ namespace BaejeongFlip
                     c.Born = now;
                     lock (cards)
                     {
-                        if (cards.Count >= count)
-                        {   // 가장 오래된 장이 있던 자리에 새 사진을 얹음
-                            var old = cards[0];
-                            c.Slot = old.Slot; c.Replaces = old;
-                            Place(c);
-                        }
-                        else { c.Slot = cards.Count; Place(c); }
+                        ChoosePlace(c);
                         cards.Add(c);
+                        while (cards.Count > maxCards) { var old = cards[0]; cards.RemoveAt(0); if (old.Img != null) old.Img.Dispose(); }
                     }
                     lastAdd = now;
                     changed = true;
-                }
-            }
-            // 새 카드가 다 내려앉으면 가려진 옛 카드를 치움
-            lock (cards)
-            {
-                for (int i = cards.Count - 1; i >= 0; i--)
-                {
-                    var c = cards[i];
-                    if (c.Replaces != null && now - c.Born >= DropMs)
-                    {
-                        cards.Remove(c.Replaces); if (c.Replaces.Img != null) c.Replaces.Img.Dispose();
-                        c.Replaces = null; changed = true;
-                        break;
-                    }
                 }
             }
             bool due = wantInitial > 0 || forceNext || now - lastAdd >= intervalMs;
@@ -238,7 +213,7 @@ namespace BaejeongFlip
             {
                 forceNext = false;
                 if (wantInitial > 0) wantInitial--;
-                var sz = target; int rot = rng.Next(-9, 10);
+                var sz = target; int rot = rng.Next(-10, 11);
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
                     try
@@ -253,25 +228,69 @@ namespace BaejeongFlip
             return changed;
         }
 
-        void Place(Card c)
+        // 새 카드 자리 정하기: 화면에서 아직 비어 있는 곳을 가장 많이 채우되,
+        // 이미 있는 어떤 사진도 55% 넘게 덮지 않고, 앞선 사진과는 일부 겹치도록(엇갈려 쌓이도록) 고른다
+        void ChoosePlace(Card c)
         {
-            var sl = Portrait ? SlotsPortrait : Slots;
-            var s = sl[c.Slot % sl.Length];
-            c.Cx = (s[0] + (float)(rng.NextDouble() - 0.5) * 0.06f) * target.Width;
-            c.Cy = (s[1] + (float)(rng.NextDouble() - 0.5) * 0.06f) * target.Height;
+            float W = target.Width, H = target.Height, w = c.Img.Width, h = c.Img.Height;
+            const int GX = 32, GY = 18;
+            var covered = new bool[GX, GY];
+            foreach (var ex in cards)
+                MarkCells(covered, GX, GY, ex.Cx - ex.Img.Width / 2f, ex.Cy - ex.Img.Height / 2f, ex.Img.Width, ex.Img.Height, W, H);
+
+            float bestScore = float.MinValue, bx = W / 2f, by = H / 2f;
+            for (int k = 0; k < 70; k++)
+            {
+                float cx = w * 0.30f + (float)rng.NextDouble() * (W - w * 0.60f);
+                float cy = h * 0.30f + (float)rng.NextDouble() * (H - h * 0.60f);
+                float x0 = cx - w / 2f, y0 = cy - h / 2f;
+                float maxCover = 0f, sumCover = 0f;
+                foreach (var ex in cards)
+                {
+                    float ew = ex.Img.Width, eh = ex.Img.Height;
+                    float ix = Math.Max(0f, Math.Min(x0 + w, ex.Cx + ew / 2f) - Math.Max(x0, ex.Cx - ew / 2f));
+                    float iy = Math.Max(0f, Math.Min(y0 + h, ex.Cy + eh / 2f) - Math.Max(y0, ex.Cy - eh / 2f));
+                    float frac = ix * iy / (ew * eh);
+                    maxCover = Math.Max(maxCover, frac); sumCover += frac;
+                }
+                int empty = CountEmpty(covered, GX, GY, x0, y0, w, h, W, H);
+                float score = empty * 1.0f - sumCover * 6f + (float)rng.NextDouble() * 3f;
+                if (maxCover > 0.55f) score -= 1000f + maxCover * 500f;            // 기존 사진을 거의 덮는 자리는 피함
+                else if (cards.Count > 0 && sumCover < 0.04f) score -= 6f;          // 아무것과도 안 겹치면 살짝 감점 (쌓이는 느낌)
+                if (score > bestScore) { bestScore = score; bx = cx; by = cy; }
+            }
+            c.Cx = bx; c.Cy = by;
+        }
+
+        static void MarkCells(bool[,] g, int gx, int gy, float x, float y, float w, float h, float W, float H)
+        {
+            int x1 = (int)Math.Floor(x / W * gx), x2 = (int)Math.Ceiling((x + w) / W * gx) - 1;
+            int y1 = (int)Math.Floor(y / H * gy), y2 = (int)Math.Ceiling((y + h) / H * gy) - 1;
+            for (int i = Math.Max(0, x1); i <= Math.Min(gx - 1, x2); i++)
+                for (int j = Math.Max(0, y1); j <= Math.Min(gy - 1, y2); j++) g[i, j] = true;
+        }
+
+        static int CountEmpty(bool[,] g, int gx, int gy, float x, float y, float w, float h, float W, float H)
+        {
+            int n = 0;
+            int x1 = (int)Math.Floor(x / W * gx), x2 = (int)Math.Ceiling((x + w) / W * gx) - 1;
+            int y1 = (int)Math.Floor(y / H * gy), y2 = (int)Math.Ceiling((y + h) / H * gy) - 1;
+            for (int i = Math.Max(0, x1); i <= Math.Min(gx - 1, x2); i++)
+                for (int j = Math.Max(0, y1); j <= Math.Min(gy - 1, y2); j++) if (!g[i, j]) n++;
+            return n;
         }
 
         // 사진 하나를 흰 테두리와 그림자가 있는 인화 사진으로 만들고, 기울여서 미리 그려 둠
         Card MakeCard(string path, Size screen, int angle)
         {
             bool portrait = screen.Height > screen.Width;
-            int boxW = (int)(screen.Width * (portrait ? 0.66f : 0.40f)), boxH = (int)(screen.Height * (portrait ? 0.30f : 0.48f));
+            int boxW = (int)(screen.Width * (portrait ? 0.58f : 0.32f)), boxH = (int)(screen.Height * (portrait ? 0.24f : 0.40f));
             using (var photo = PhotoLib.RenderBox(path, new Size(boxW, boxH), false))
             {
-                int bd = Math.Max(6, (int)(screen.Width * 0.010f));
+                int bd = Math.Max(5, (int)(screen.Width * 0.008f));
                 int cw = photo.Width + 2 * bd, ch = photo.Height + 2 * bd + bd;       // 아래쪽 테두리를 조금 더 두껍게
                 double rad = Math.Abs(angle) * Math.PI / 180.0;
-                int pad = (int)(screen.Width * 0.03f);
+                int pad = (int)(screen.Width * 0.02f);
                 int ow = (int)(cw * Math.Cos(rad) + ch * Math.Sin(rad)) + 2 * pad;
                 int oh = (int)(cw * Math.Sin(rad) + ch * Math.Cos(rad)) + 2 * pad;
                 var bmp = new Bitmap(ow, oh, PixelFormat.Format32bppPArgb);
@@ -282,9 +301,9 @@ namespace BaejeongFlip
                     g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                     g.TranslateTransform(ow / 2f, oh / 2f);
                     g.RotateTransform(angle);
-                    for (int k = 6; k >= 1; k--)                                       // 부드러운 그림자 (겹친 반투명 사각형)
+                    for (int k = 5; k >= 1; k--)                                       // 부드러운 그림자 (겹친 반투명 사각형)
                         using (var sb = new SolidBrush(Color.FromArgb(18, 0, 0, 0)))
-                            g.FillRectangle(sb, -cw / 2f - k * 2 + 5, -ch / 2f - k * 2 + 9, cw + k * 4, ch + k * 4);
+                            g.FillRectangle(sb, -cw / 2f - k * 2 + 4, -ch / 2f - k * 2 + 7, cw + k * 4, ch + k * 4);
                     using (var wb = new SolidBrush(Color.FromArgb(247, 245, 239)))
                         g.FillRectangle(wb, -cw / 2f, -ch / 2f, cw, ch);
                     g.DrawImage(photo, new Rectangle(-cw / 2 + bd, -ch / 2 + bd, photo.Width, photo.Height));
@@ -326,15 +345,20 @@ namespace BaejeongFlip
 
         protected override void PrepareSync(Size size)
         {
-            target = size; count = Math.Min(5, files.Count); started = true; lastAdd = 0;
-            var angles = new[] { -7, 5, -3, 6, -5 };
-            for (int i = 0; i < count; i++)
+            target = size; started = true; lastAdd = 0;
+            maxCards = Math.Min(18, Math.Max(6, files.Count * 2));
+            int n = TestCards > 0 ? TestCards : Math.Min(6, maxCards);
+            var angles = new[] { -7, 5, -3, 6, -5, 8, -9, 4, 9, -6 };
+            for (int i = 0; i < n; i++)
             {
                 var c = MakeCard(NextPath(), size, angles[i % angles.Length]);
-                c.Slot = i; Place(c); c.Born = -100000;
+                c.Born = -100000;
+                ChoosePlace(c);
                 cards.Add(c);
             }
         }
+
+        public static int TestCards;       // 그림 확인용: 쌓아 둘 장수
 
         protected override void DisposeMulti()
         {

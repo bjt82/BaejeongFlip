@@ -2761,6 +2761,7 @@ namespace BaejeongFlip
             long now = 0;
             if (flipAt >= 0) { r.Update(t.AddSeconds(1), 0); now = flipAt; }
             if (cfg.PhotoStyle == 2 && flipAt >= 0) PhotoTiles.FlipDemo = true;
+            if (cfg.PhotoStyle == 1 && args.Length > 25) PhotoCollage.TestCards = int.Parse(args[25]);
             r.LoadPhotoNowForTest(new Size(w, h));
             using (var bmp = new Bitmap(w, h))
             using (var g = Graphics.FromImage(bmp))
