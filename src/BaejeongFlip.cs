@@ -61,8 +61,29 @@ namespace BaejeongFlip
         public int PanelPos = 2;                      // 0 오른쪽 아래, 1 왼쪽 아래, 2 10분마다 번갈아
         public int PanelSize = 1;                     // 0 작게, 1 보통, 2 크게, 3 아주 작게 (귀퉁이에 시계만)
         public int PhotoStyle = 0;                    // 사진 보여 주는 방식: 0 한 장씩 넘기기, 1 콜라주, 2 플립 타일
+        public string MonitorRoles = "";               // 모니터별 역할 "\\\\.\\DISPLAY1=1;\\\\.\\DISPLAY2=2" (0 시계와 사진, 1 시계만, 2 사진만, 3 검은 화면)
         public int PhotoFx = 0;                       // 한 장씩 넘길 때 효과: 0 부드럽게 겹치기, 1 옆으로 밀기, 2 천천히 확대
         public int DisplaySize = 0;                   // 0 기본 화면, 1 시계 중심 화면 (시계가 화면 높이의 약 70%)
+
+        // 모니터 이름(예: \\.\DISPLAY2)에 정해 둔 역할. 정해 두지 않았으면 0(시계와 사진)
+        public int RoleFor(string device)
+        {
+            foreach (var kv in ParseRoles(MonitorRoles)) if (string.Equals(kv.Key, device, StringComparison.OrdinalIgnoreCase)) return kv.Value;
+            return 0;
+        }
+
+        public static List<KeyValuePair<string, int>> ParseRoles(string text)
+        {
+            var res = new List<KeyValuePair<string, int>>();
+            foreach (var part in (text ?? "").Split(';'))
+            {
+                int eq = part.LastIndexOf('=');
+                int r;
+                if (eq > 0 && int.TryParse(part.Substring(eq + 1), out r) && r >= 0 && r <= 3)
+                    res.Add(new KeyValuePair<string, int>(part.Substring(0, eq), r));
+            }
+            return res;
+        }
 
         static int I(RegistryKey k, string n, int def) { try { var v = k.GetValue(n); return v == null ? def : Convert.ToInt32(v); } catch { return def; } }
 
@@ -108,6 +129,7 @@ namespace BaejeongFlip
                         s.BgMode = I(k, "BgMode", s.BgMode);
                         s.PhotoStyle = Math.Max(0, Math.Min(2, I(k, "PhotoStyle", s.PhotoStyle)));
                         s.PhotoFx = Math.Max(0, Math.Min(2, I(k, "PhotoFx", s.PhotoFx)));
+                        s.MonitorRoles = S(k, "MonitorRoles", s.MonitorRoles);
                         // 사진 배경에 보일 정보: 저장된 값이 있으면 그대로, 없으면(이전 버전에서 올라온 경우)
                         // 이미 사진 배경을 쓰던 PC는 지금 보이던 대로, 아니면 시계만
                         bool oldPhoto = s.BgMode == 1;
@@ -252,6 +274,7 @@ namespace BaejeongFlip
                     k.SetValue("BgMode", BgMode, RegistryValueKind.DWord);
                     k.SetValue("PhotoStyle", PhotoStyle, RegistryValueKind.DWord);
                     k.SetValue("PhotoFx", PhotoFx, RegistryValueKind.DWord);
+                    k.SetValue("MonitorRoles", MonitorRoles ?? "", RegistryValueKind.String);
                     k.SetValue("PhotoShowDate", PhotoShowDate ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("PhotoShowWeather", PhotoShowWeather ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("PhotoShowSched", PhotoShowSched ? 1 : 0, RegistryValueKind.DWord);
@@ -335,10 +358,14 @@ namespace BaejeongFlip
         bool OnSched { get { return inPhotoPanel ? Cfg.PhotoShowSched && !TinyPanel : Cfg.ShowSchedule; } }
         bool OnMeal { get { return inPhotoPanel ? Cfg.PhotoShowMeal && !TinyPanel : Cfg.ShowMeal; } }
 
-        public ClockRenderer(Settings cfg)
+        public readonly int Role;             // 이 모니터의 역할: 0 시계와 사진, 1 시계만, 2 사진만, 3 검은 화면
+        public ClockRenderer(Settings cfg) : this(cfg, 0) { }
+
+        public ClockRenderer(Settings cfg, int role)
         {
             Cfg = cfg;
-            if (cfg.BgMode == 1 && !string.IsNullOrEmpty(cfg.PhotoDir))
+            Role = role;
+            if (cfg.BgMode == 1 && !string.IsNullOrEmpty(cfg.PhotoDir) && role != 1 && role != 3)
                 photos = PhotoFactory.Create(cfg);
             digitFamily = PickFamily(out digitStyle,
                 "Bahnschrift SemiBold Condensed", "Bahnschrift SemiBold SemiConden", "Bahnschrift Condensed",
@@ -1609,11 +1636,19 @@ namespace BaejeongFlip
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             g.CompositingQuality = CompositingQuality.HighQuality;
 
+            if (Role == 3) { g.Clear(Color.Black); return; }                    // 검은 화면
+            if (Role == 2 && !(photos != null && photos.HasImage))              // 사진만인데 아직 사진이 없을 때
+            {
+                g.Clear(Bg);
+                DrawCorners(g, bounds, now, true);
+                return;
+            }
             if (photos != null && photos.HasImage)
             {
                 // 사진 배경 + 모서리에 작은 시계 판
                 photos.Draw(g, bounds, now);
                 using (var dim = new SolidBrush(Color.FromArgb(38, 0, 0, 0))) g.FillRectangle(dim, bounds);   // 눈부심을 조금 줄임
+                if (Role == 2) { DrawCorners(g, bounds, now, true); return; }   // 사진만: 시계 판 없이 학교·부서 문구와 버전만
                 var panel = PanelRect(bounds, now);
                 using (var rr = Rounded(panel, panel.Height * 0.06f))
                 {
@@ -1908,11 +1943,11 @@ namespace BaejeongFlip
         long nextRefresh = 0;
         readonly Settings cfg;
 
-        public SaverForm(Rectangle bounds, Settings cfg, IntPtr previewParent)
+        public SaverForm(Rectangle bounds, Settings cfg, IntPtr previewParent, int role = 0)
         {
             this.previewParent = previewParent;
             this.cfg = cfg;
-            renderer = new ClockRenderer(cfg);
+            renderer = new ClockRenderer(cfg, role);
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
@@ -2002,6 +2037,8 @@ namespace BaejeongFlip
         CheckBox c24, cSec, cDate, cSched, cMeal, cWeather, cNotice;
         CheckBox cAlOn, cPhDate, cPhWeather, cPhSched, cPhMeal;
         ComboBox cStyle, cFx;
+        readonly List<ComboBox> monCombos = new List<ComboBox>();
+        readonly List<string> monDevices = new List<string>();
         static readonly int[] PanelSizeVals = { 3, 0, 1, 2 };      // 표시 순서: 아주 작게, 작게, 보통, 크게
         RadioButton[] rAllergy = new RadioButton[4];      // 번호, 이름, 끼니 요약 줄, 내 알레르기만 (표시 방식 1~4)
         CheckBox[] cMine = new CheckBox[20];
@@ -2096,6 +2133,41 @@ namespace BaejeongFlip
                 gAl.Height = cAlOn.Checked ? AlExpanded : AlCollapsed;
             };
             gAl.Controls.AddRange(new Control[] { cAlOn, pAl });
+
+            // 모니터가 둘 이상이면 모니터별 역할(시계와 사진 / 시계만 / 사진만 / 검은 화면)을 고르는 탭을 만든다
+            var screens = Screen.AllScreens;
+            var pgMon = screens.Length >= 2 ? new TabPage("모니터") : null;
+            if (pgMon != null)
+            {
+                var gMon = new GroupBox { Text = "모니터별 화면 (사진 배경일 때 적용)", Left = 12, Top = 8, Width = 496, Height = 60 + screens.Length * 34 };
+                var saved = Settings.ParseRoles(cfg.MonitorRoles);
+                for (int mi = 0; mi < screens.Length; mi++)
+                {
+                    var sc = screens[mi];
+                    var mm = System.Text.RegularExpressions.Regex.Match(sc.DeviceName ?? "", @"DISPLAY(\d+)");
+                    string num = mm.Success ? mm.Groups[1].Value : (mi + 1).ToString();
+                    string shape = sc.Bounds.Height > sc.Bounds.Width ? "세로" : "가로";
+                    int role = 0;
+                    foreach (var kv in saved) if (string.Equals(kv.Key, sc.DeviceName, StringComparison.OrdinalIgnoreCase)) role = kv.Value;
+                    var cb = Combo(250, 28 + mi * 34, 226, new[] { "시계와 사진", "시계만 (검은 바탕)", "사진만 (시계 없음)", "검은 화면" }, role, 0);
+                    monCombos.Add(cb); monDevices.Add(sc.DeviceName);
+                    gMon.Controls.Add(new Label { Text = num + "번 · " + sc.Bounds.Width + "×" + sc.Bounds.Height + " " + shape + (sc.Primary ? " (주)" : ""), Left = 16, Top = 31 + mi * 34, Width = 230, Height = 22 });
+                    gMon.Controls.Add(cb);
+                }
+                var bId = new Button { Text = "모니터 번호 확인", Left = 16, Top = 36 + screens.Length * 34, Width = 150, Height = 26 };
+                bId.Click += (s, e) => ShowMonitorNumbers();
+                gMon.Controls.Add(bId);
+                pgMon.Controls.Add(gMon);
+                string[] monNotes = {
+                    "· 사진 배경을 고른 경우에만 적용됩니다.",
+                    "  (사진 배경이 아니면 모든 모니터에 같은 화면이 나옵니다.)",
+                    "· 시계만: 검은 바탕의 플립시계",
+                    "· 사진만: 시계 판 없이 사진과 학교·부서 문구, 버전만",
+                    "· 모니터마다 사진을 따로 고르므로 서로 다른 사진이 나옵니다.",
+                    "· 새로 연결한 모니터는 \"시계와 사진\"으로 시작합니다." };
+                for (int ni = 0; ni < monNotes.Length; ni++)
+                    pgMon.Controls.Add(new Label { Text = monNotes[ni], Left = 16, Top = gMon.Bottom + 12 + ni * 20, Width = 490, Height = 18, ForeColor = SystemColors.GrayText });
+            }
 
             Button bNeisClear, bKmaClear, bFind;
             var gSchool = new GroupBox { Text = "학교 정보 · NEIS 교육정보 개방 포털", Left = 12, Top = 8, Width = 496, Height = 218 };
@@ -2212,6 +2284,7 @@ namespace BaejeongFlip
                 rMeteo.Enabled = rKma.Enabled = tLat.Enabled = tLon.Enabled = cWeather.Checked;
                 tKma.Enabled = bKmaClear.Enabled = cWeather.Checked && rKma.Checked;
                 tDir.Enabled = bBrowse.Enabled = cSub.Enabled = cPhotoSec.Enabled = cPos.Enabled = cPSize.Enabled = rPhoto.Checked;
+                foreach (var mc in monCombos) mc.Enabled = rPhoto.Checked;
                 cStyle.Enabled = cPhDate.Enabled = cPhWeather.Enabled = cPhSched.Enabled = cPhMeal.Enabled = rPhoto.Checked;
                 cFit.Enabled = cFx.Enabled = rPhoto.Checked && cStyle.SelectedIndex == 0;       // 맞춤·효과는 한 장씩 넘기기에서만
             };
@@ -2311,7 +2384,10 @@ namespace BaejeongFlip
             var pg2 = new TabPage("배경"); pg2.Controls.Add(gBg);
             var pg3 = new TabPage("학교·날씨 정보"); pg3.Controls.AddRange(new Control[] { gSchool, gW });
             pg4 = new TabPage("업데이트"); pg4.Controls.AddRange(new Control[] { gUpd, gFetch, about, aboutLink });
-            foreach (var pg in new[] { pg1, pg2, pg3, pg4 }) { pg.UseVisualStyleBackColor = true; pg.AutoScroll = true; tabs.TabPages.Add(pg); }
+            var allPages = new List<TabPage> { pg1, pg2 };
+            if (pgMon != null) allPages.Add(pgMon);
+            allPages.Add(pg3); allPages.Add(pg4);
+            foreach (var pg in allPages) { pg.UseVisualStyleBackColor = true; pg.AutoScroll = true; tabs.TabPages.Add(pg); }
             Controls.AddRange(new Control[] { tabs, ok, cancel });
             AcceptButton = ok; CancelButton = cancel;
 
@@ -2334,6 +2410,26 @@ namespace BaejeongFlip
                     }));
                 }) { IsBackground = true }.Start();
             };
+        }
+
+        // 모니터마다 큰 번호를 3초 동안 띄워서 어느 모니터가 몇 번인지 알려 줌
+        void ShowMonitorNumbers()
+        {
+            foreach (var sc in Screen.AllScreens)
+            {
+                var mm = System.Text.RegularExpressions.Regex.Match(sc.DeviceName ?? "", @"DISPLAY(\d+)");
+                string num = mm.Success ? mm.Groups[1].Value : "?";
+                var f = new Form
+                {
+                    FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, TopMost = true, ShowInTaskbar = false,
+                    BackColor = Color.FromArgb(20, 22, 26), Size = new Size(320, 320)
+                };
+                f.Location = new Point(sc.Bounds.X + (sc.Bounds.Width - f.Width) / 2, sc.Bounds.Y + (sc.Bounds.Height - f.Height) / 2);
+                f.Controls.Add(new Label { Text = num, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.FromArgb(232, 163, 61), Font = new Font("Malgun Gothic", 120f, FontStyle.Bold) });
+                var t = new Timer { Interval = 3000 };
+                t.Tick += (s, e) => { t.Stop(); t.Dispose(); f.Close(); };
+                f.Show(this); t.Start();
+            }
         }
 
         Settings Collect(Settings c)
@@ -2361,6 +2457,14 @@ namespace BaejeongFlip
             c.PhotoDir = tDir.Text.Trim(); c.PhotoSub = cSub.Checked;
             c.PhotoSec = PhotoSecChoices[Math.Max(0, cPhotoSec.SelectedIndex)];
             c.PhotoFit = Math.Max(0, cFit.SelectedIndex); c.PanelPos = Math.Max(0, cPos.SelectedIndex); c.PanelSize = PanelSizeVals[Math.Max(0, cPSize.SelectedIndex)];
+            if (monCombos.Count > 0)
+            {
+                var parts = new List<string>();
+                foreach (var kv in Settings.ParseRoles(c.MonitorRoles))          // 지금 연결되지 않은 모니터의 설정도 보관
+                    if (!monDevices.Contains(kv.Key)) parts.Add(kv.Key + "=" + kv.Value);
+                for (int mi = 0; mi < monCombos.Count; mi++) parts.Add(monDevices[mi] + "=" + Math.Max(0, monCombos[mi].SelectedIndex));
+                c.MonitorRoles = string.Join(";", parts.ToArray());
+            }
             c.PhotoStyle = Math.Max(0, cStyle.SelectedIndex); c.PhotoFx = Math.Max(0, cFx.SelectedIndex);
             c.Lat = tLat.Text.Trim(); c.Lon = tLon.Text.Trim();
             return c;
@@ -2519,7 +2623,7 @@ namespace BaejeongFlip
                 var cfg = Settings.Load();
                 InfoService.RefreshIfStale(cfg);
                 foreach (var scr in Screen.AllScreens)
-                    new SaverForm(scr.Bounds, cfg, IntPtr.Zero).Show();
+                    new SaverForm(scr.Bounds, cfg, IntPtr.Zero, cfg.BgMode == 1 ? cfg.RoleFor(scr.DeviceName) : 0).Show();
                 Application.Run();
                 // "/s /lock": 바로 가기·단축키로 직접 실행했을 때, 화면보호기가 끝나면 PC를 잠가 로그인 화면으로 넘김
                 // (대기 시간으로 켜진 경우의 잠금은 Windows 가 처리하므로 이 옵션은 쓰지 않음)
@@ -2639,8 +2743,9 @@ namespace BaejeongFlip
             if (args.Length > 19) cfg.AllergyMine = args[19];
             if (args.Length > 21) cfg.PhotoStyle = int.Parse(args[21]);
             if (args.Length > 22) cfg.PhotoFx = int.Parse(args[22]);
+            int testRole = args.Length > 23 ? int.Parse(args[23]) : 0;
             if (args.Length > 20) { cfg.PhotoShowDate = args[20].Contains("d"); cfg.PhotoShowWeather = args[20].Contains("w"); cfg.PhotoShowSched = args[20].Contains("s"); cfg.PhotoShowMeal = args[20].Contains("m"); }
-            var r = new ClockRenderer(cfg);
+            var r = new ClockRenderer(cfg, testRole);
             r.Update(t, -100000);
             if (args.Length > 7 && args[7] != "-") r.CornerOffsetMs = long.Parse(args[7]);
             if (args.Length > 10) r.RotOffsetMs = long.Parse(args[10]);

@@ -130,6 +130,10 @@ namespace BaejeongFlip
 
         static readonly float[][] Slots = {
             new[] { 0.27f, 0.31f }, new[] { 0.73f, 0.27f }, new[] { 0.50f, 0.52f }, new[] { 0.26f, 0.73f }, new[] { 0.74f, 0.71f } };
+        // 세로 화면: 카드를 크게 하고 위아래로 엇갈려 쌓음
+        static readonly float[][] SlotsPortrait = {
+            new[] { 0.36f, 0.13f }, new[] { 0.64f, 0.30f }, new[] { 0.38f, 0.48f }, new[] { 0.62f, 0.66f }, new[] { 0.40f, 0.84f } };
+        bool Portrait { get { return target.Height > target.Width; } }
 
         readonly List<Card> cards = new List<Card>();          // 아래→위 순서
         readonly Queue<Card> ready = new Queue<Card>();
@@ -227,7 +231,8 @@ namespace BaejeongFlip
 
         void Place(Card c)
         {
-            var s = Slots[c.Slot % Slots.Length];
+            var sl = Portrait ? SlotsPortrait : Slots;
+            var s = sl[c.Slot % sl.Length];
             c.Cx = (s[0] + (float)(rng.NextDouble() - 0.5) * 0.06f) * target.Width;
             c.Cy = (s[1] + (float)(rng.NextDouble() - 0.5) * 0.06f) * target.Height;
         }
@@ -235,7 +240,8 @@ namespace BaejeongFlip
         // 사진 하나를 흰 테두리와 그림자가 있는 인화 사진으로 만들고, 기울여서 미리 그려 둠
         Card MakeCard(string path, Size screen, int angle)
         {
-            int boxW = (int)(screen.Width * 0.40f), boxH = (int)(screen.Height * 0.48f);
+            bool portrait = screen.Height > screen.Width;
+            int boxW = (int)(screen.Width * (portrait ? 0.66f : 0.40f)), boxH = (int)(screen.Height * (portrait ? 0.30f : 0.48f));
             using (var photo = PhotoLib.RenderBox(path, new Size(boxW, boxH), false))
             {
                 int bd = Math.Max(6, (int)(screen.Width * 0.010f));
