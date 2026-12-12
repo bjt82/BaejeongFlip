@@ -1652,7 +1652,9 @@ namespace BaejeongFlip
                 var panel = PanelRect(bounds, now);
                 using (var rr = Rounded(panel, panel.Height * 0.06f))
                 {
-                    using (var bg = new SolidBrush(Color.FromArgb(170, 10, 11, 13))) g.FillPath(bg, rr);
+                    // 콜라주·타일처럼 사진이 복잡하거나 판이 아주 작으면, 뒤의 사진이 비쳐 시계가 가려 보이지 않도록 판을 거의 불투명하게
+                    int panelAlpha = (Cfg.PhotoStyle != 0 || Cfg.PanelSize == 3) ? 238 : 170;
+                    using (var bg = new SolidBrush(Color.FromArgb(panelAlpha, 10, 11, 13))) g.FillPath(bg, rr);
                     using (var pen = new Pen(Color.FromArgb(36, 255, 255, 255), Math.Max(1f, panel.Height * 0.004f))) g.DrawPath(pen, rr);
                 }
                 var inner = RectangleF.Inflate(panel, -panel.Width * 0.025f, -panel.Height * 0.03f);
