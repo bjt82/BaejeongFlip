@@ -24,6 +24,7 @@ namespace BaejeongFlip
 
         readonly ClockRenderer renderer;
         static readonly List<SaverForm> All = new List<SaverForm>();   // 모니터마다 하나: 키를 누르면 모든 화면의 사진을 함께 넘김
+        static bool exiting;
         readonly Timer timer = new Timer();
         readonly Stopwatch clock = Stopwatch.StartNew();
         readonly IntPtr previewParent;
@@ -119,9 +120,18 @@ namespace BaejeongFlip
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             timer.Stop();
-            renderer.DisposePhotos();
+            timer.Dispose();
+            renderer.Dispose();
+            All.Remove(this);
             base.OnFormClosed(e);
-            Application.Exit();
+            if (previewParent == IntPtr.Zero && !exiting)
+            {
+                exiting = true;
+                foreach (var f in All.ToArray())
+                    if (!f.IsDisposed) f.Close();
+            }
+            if (previewParent != IntPtr.Zero || All.Count == 0)
+                Application.Exit();
         }
     }
 }

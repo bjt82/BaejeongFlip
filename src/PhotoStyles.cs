@@ -31,7 +31,10 @@ namespace BaejeongFlip
         protected readonly bool includeSub;
         protected readonly int fit, fx, minPhotos;
         protected readonly long intervalMs;
-        protected readonly Random rng = new Random();
+        protected readonly Random rng = new Random(Guid.NewGuid().GetHashCode());
+        protected int RandNext(int min, int max) { lock (rng) return rng.Next(min, max); }
+        protected int RandNext(int max) { lock (rng) return rng.Next(max); }
+        protected double RandDouble() { lock (rng) return rng.NextDouble(); }
         protected List<string> files;               // 읽기가 끝나면 채워짐
         protected int pos;
         protected Size target;
@@ -55,7 +58,8 @@ namespace BaejeongFlip
             if (Interlocked.CompareExchange(ref scanState, 1, 0) != 0) return;
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                var list = PhotoLib.Scan(dir, includeSub, rng);
+                List<string> list;
+                lock (rng) list = PhotoLib.Scan(dir, includeSub, rng);
                 if (list.Count == 0) noPhotos = true;
                 else if (list.Count < minPhotos)
                     fallback = new PhotoShow(dir, includeSub, fit, (int)(intervalMs / 1000), fx == 1 || fx == 2 ? fx : 0);
@@ -71,7 +75,7 @@ namespace BaejeongFlip
         {
             lock (files)
             {
-                if (pos >= files.Count) { pos = 0; PhotoLib.Shuffle(files, rng); }
+                if (pos >= files.Count) { pos = 0; lock (rng) PhotoLib.Shuffle(files, rng); }
                 return files[pos++];
             }
         }
@@ -83,7 +87,7 @@ namespace BaejeongFlip
         {
             lock (files)
             {
-                if (pos >= files.Count) { pos = 0; PhotoLib.Shuffle(files, rng); }
+                if (pos >= files.Count) { pos = 0; lock (rng) PhotoLib.Shuffle(files, rng); }
                 int tries = Math.Min(12, files.Count - pos);
                 for (int i = 0; i < tries; i++)
                 {
@@ -213,7 +217,7 @@ namespace BaejeongFlip
             {
                 forceNext = false;
                 if (wantInitial > 0) wantInitial--;
-                var sz = target; int rot = rng.Next(-10, 11);
+                var sz = target; int rot = RandNext(-10, 11);
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
                     try
@@ -241,8 +245,8 @@ namespace BaejeongFlip
             float bestScore = float.MinValue, bx = W / 2f, by = H / 2f;
             for (int k = 0; k < 70; k++)
             {
-                float cx = w * 0.30f + (float)rng.NextDouble() * (W - w * 0.60f);
-                float cy = h * 0.30f + (float)rng.NextDouble() * (H - h * 0.60f);
+                float cx = w * 0.30f + (float)RandDouble() * (W - w * 0.60f);
+                float cy = h * 0.30f + (float)RandDouble() * (H - h * 0.60f);
                 float x0 = cx - w / 2f, y0 = cy - h / 2f;
                 float maxCover = 0f, sumCover = 0f;
                 foreach (var ex in cards)
@@ -254,7 +258,7 @@ namespace BaejeongFlip
                     maxCover = Math.Max(maxCover, frac); sumCover += frac;
                 }
                 int empty = CountEmpty(covered, GX, GY, x0, y0, w, h, W, H);
-                float score = empty * 1.0f - sumCover * 6f + (float)rng.NextDouble() * 3f;
+                float score = empty * 1.0f - sumCover * 6f + (float)RandDouble() * 3f;
                 if (maxCover > 0.55f) score -= 1000f + maxCover * 500f;            // 기존 사진을 거의 덮는 자리는 피함
                 else if (cards.Count > 0 && sumCover < 0.04f) score -= 6f;          // 아무것과도 안 겹치면 살짝 감점 (쌓이는 느낌)
                 if (score > bestScore) { bestScore = score; bx = cx; by = cy; }
@@ -454,7 +458,7 @@ namespace BaejeongFlip
                 if (wantInitial > 0) { idx = cells - wantInitial; wantInitial--; }
                 else
                 {
-                    do { idx = rng.Next(cells); } while (idx == lastFlipTile && cells > 1);
+                    do { idx = RandNext(cells); } while (idx == lastFlipTile && cells > 1);
                     lastFlipTile = idx; lastFlip = now;
                 }
                 var r = tiles[idx].R;
