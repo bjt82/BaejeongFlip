@@ -16,6 +16,7 @@ namespace BaejeongFlip
     {
         public void Paint(Graphics g, Rectangle bounds, long now)
         {
+            if (pathCache.Count > 1500) ClearPathCache();   // 그리기 시작 전에 안전하게 경로 캐시 정리
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;

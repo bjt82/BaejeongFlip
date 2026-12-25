@@ -280,7 +280,7 @@ namespace BaejeongFlip
         readonly int fx;                    // 넘기는 효과: 0 부드럽게 겹치기, 1 옆으로 밀기, 2 천천히 확대하며 겹치기
         long lastZoomFrame;
         readonly long intervalMs;
-        readonly Random rng = new Random();
+        readonly Random rng = new Random(Guid.NewGuid().GetHashCode());
 
         List<string> files;
         int pos;

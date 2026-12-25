@@ -113,10 +113,19 @@ namespace BaejeongFlip
             try
             {
                 var cfg = new Settings();
-                var r = new ClockRenderer(cfg);
-                r.Update(DateTime.Now, -100000);
-                using (var bmp = new Bitmap(480, 270))
-                using (var g = Graphics.FromImage(bmp)) r.Paint(g, new Rectangle(0, 0, 480, 270), 0);
+                using (var r = new ClockRenderer(cfg))
+                {
+                    r.Update(DateTime.Now, -100000);
+                    using (var bmp = new Bitmap(480, 270))
+                    using (var g = Graphics.FromImage(bmp)) r.Paint(g, new Rectangle(0, 0, 480, 270), 0);
+                }
+                var focusCfg = new Settings { DisplaySize = 1 };
+                using (var r2 = new ClockRenderer(focusCfg))
+                {
+                    r2.Update(DateTime.Now, -100000);
+                    using (var bmp2 = new Bitmap(480, 270))
+                    using (var g2 = Graphics.FromImage(bmp2)) r2.Paint(g2, new Rectangle(0, 0, 480, 270), 0);
+                }
                 return 0;
             }
             catch { return 1; }
@@ -212,22 +221,24 @@ namespace BaejeongFlip
             int testRole = args.Length > 23 ? int.Parse(args[23]) : 0;
             if (args.Length > 24) cfg.PhotoFit = int.Parse(args[24]);
             if (args.Length > 20) { cfg.PhotoShowDate = args[20].Contains("d"); cfg.PhotoShowWeather = args[20].Contains("w"); cfg.PhotoShowSched = args[20].Contains("s"); cfg.PhotoShowMeal = args[20].Contains("m"); }
-            var r = new ClockRenderer(cfg, testRole);
-            r.Update(t, -100000);
-            if (args.Length > 7 && args[7] != "-") r.CornerOffsetMs = long.Parse(args[7]);
-            if (args.Length > 10) r.RotOffsetMs = long.Parse(args[10]);
-            if (args.Length > 11) cfg.FlipSpeedMs = int.Parse(args[11]);
-            if (args.Length > 12) r.SwapOffsetMs = long.Parse(args[12]);
-            long now = 0;
-            if (flipAt >= 0) { r.Update(t.AddSeconds(1), 0); now = flipAt; }
-            if (cfg.PhotoStyle == 2 && flipAt >= 0) PhotoTiles.FlipDemo = true;
-            if (cfg.PhotoStyle == 1 && args.Length > 25) PhotoCollage.TestCards = int.Parse(args[25]);
-            r.LoadPhotoNowForTest(new Size(w, h));
-            using (var bmp = new Bitmap(w, h))
-            using (var g = Graphics.FromImage(bmp))
+            using (var r = new ClockRenderer(cfg, testRole))
             {
-                r.Paint(g, new Rectangle(0, 0, w, h), now);
-                bmp.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+                r.Update(t, -100000);
+                if (args.Length > 7 && args[7] != "-") r.CornerOffsetMs = long.Parse(args[7]);
+                if (args.Length > 10) r.RotOffsetMs = long.Parse(args[10]);
+                if (args.Length > 11) cfg.FlipSpeedMs = int.Parse(args[11]);
+                if (args.Length > 12) r.SwapOffsetMs = long.Parse(args[12]);
+                long now = 0;
+                if (flipAt >= 0) { r.Update(t.AddSeconds(1), 0); now = flipAt; }
+                if (cfg.PhotoStyle == 2 && flipAt >= 0) PhotoTiles.FlipDemo = true;
+                if (cfg.PhotoStyle == 1 && args.Length > 25) PhotoCollage.TestCards = int.Parse(args[25]);
+                r.LoadPhotoNowForTest(new Size(w, h));
+                using (var bmp = new Bitmap(w, h))
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    r.Paint(g, new Rectangle(0, 0, w, h), now);
+                    bmp.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+                }
             }
         }
     }

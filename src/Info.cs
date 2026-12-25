@@ -34,6 +34,11 @@ namespace BaejeongFlip
         static readonly object lk = new object();
         static InfoData current;
         static int version, running;
+        static readonly TimeSpan FailBackoff = TimeSpan.FromMinutes(15);
+        static DateTime weatherRetryAfter = DateTime.MinValue, schoolRetryAfter = DateTime.MinValue;
+        static string lastWeatherFailKey, lastSchoolFailKey;
+        static string kmaDailyKey;
+        static double kmaDailyTmn = double.NaN, kmaDailyTmx = double.NaN;
         public static int Version { get { lock (lk) return version; } }
         public static InfoData Current { get { lock (lk) return current; } }
 
@@ -98,16 +103,24 @@ namespace BaejeongFlip
             if (c.NeedWeather)
             {
                 string wkey = c.WeatherSource + "|" + c.Lat + "|" + c.Lon;
-                if (force || d.WeatherKey != wkey || Stale(d.WeatherAt, TimeSpan.FromMinutes(30), false))
+                bool wChanged = d.WeatherKey != wkey;
+                bool wBackoff = !force && !wChanged && lastWeatherFailKey == wkey && DateTime.Now < weatherRetryAfter;
+                if (wBackoff) report.AppendLine("날씨: 이전 실패로 잠시 후 다시 시도");
+                else if (force || wChanged || Stale(d.WeatherAt, TimeSpan.FromMinutes(30), false))
                 {
                     try
                     {
                         FetchWeatherWithFallback(c, d, report);
                         d.HasWeather = true; d.WeatherAt = stamp; d.WeatherKey = wkey; changed = true;
+                        weatherRetryAfter = DateTime.MinValue; lastWeatherFailKey = null;
                         report.AppendLine(string.Format("날씨 ({0}): {1:0.#}° {2}, 최저 {3:0}° / 최고 {4:0}°{5}",
                             d.WeatherSource, d.Temp, d.Sky, d.TMin, d.TMax, d.Pop >= 0 ? ", 강수확률 " + d.Pop + "%" : ""));
                     }
-                    catch (Exception ex) { report.AppendLine("날씨: 실패 - " + Short(ex)); }
+                    catch (Exception ex)
+                    {
+                        weatherRetryAfter = DateTime.Now + FailBackoff; lastWeatherFailKey = wkey;
+                        report.AppendLine("날씨: 실패 - " + Short(ex));
+                    }
                 }
                 else report.AppendLine("날씨: 최근에 받은 정보 사용");
             }
@@ -115,7 +128,10 @@ namespace BaejeongFlip
             if (c.NeedSched || c.NeedMeal)
             {
                 string skey = c.AtptCode + "|" + c.SchoolCode + "|" + (c.NeisKey ?? "").Length + "|m2";   // m2: 급식에 알레르기 번호 포함
-                if (force || d.SchoolKey != skey || Stale(d.SchoolAt, TimeSpan.FromHours(3), true))
+                bool sChanged = d.SchoolKey != skey;
+                bool sBackoff = !force && !sChanged && lastSchoolFailKey == skey && DateTime.Now < schoolRetryAfter;
+                if (sBackoff) report.AppendLine("학교 정보: 이전 실패로 잠시 후 다시 시도");
+                else if (force || sChanged || Stale(d.SchoolAt, TimeSpan.FromHours(3), true))
                 {
                     bool ok = true;
                     if (c.NeedSched)
@@ -137,7 +153,8 @@ namespace BaejeongFlip
                         }
                         catch (Exception ex) { ok = false; report.AppendLine("급식: 실패 - " + Short(ex)); }
                     }
-                    if (ok) { d.SchoolAt = stamp; d.SchoolKey = skey; }
+                    if (ok) { d.SchoolAt = stamp; d.SchoolKey = skey; schoolRetryAfter = DateTime.MinValue; lastSchoolFailKey = null; }
+                    else { schoolRetryAfter = DateTime.Now + FailBackoff; lastSchoolFailKey = skey; }
                     changed = true;
                 }
                 else report.AppendLine("학교 정보: 오늘 받은 정보 사용");
@@ -437,6 +454,20 @@ namespace BaejeongFlip
             return (J(root, "response", "body", "items", "item") as object[]) ?? new object[0];
         }
 
+        // 오늘 예보(fcstDate == today)가 포함된 가장 최근 기상청 단기예보 발표 시각 (02~20시 중 발표+15분 지난 시각, 00:00~02:14는 전날 23시)
+        static DateTime LatestKmaBaseTime(DateTime now)
+        {
+            DateTime cutoff = now.AddMinutes(-15);
+            if (cutoff.Date < now.Date) return now.Date.AddDays(-1).AddHours(23);
+            int[] hours = { 20, 17, 14, 11, 8, 5, 2 };
+            for (int i = 0; i < hours.Length; i++)
+            {
+                DateTime cand = now.Date.AddHours(hours[i]);
+                if (cand <= cutoff) return cand;
+            }
+            return now.Date.AddDays(-1).AddHours(23);
+        }
+
         static void FetchKma(Settings c, InfoData d)
         {
             string key = (c.KmaKey ?? "").Trim();
@@ -448,8 +479,8 @@ namespace BaejeongFlip
             DateTime now = DateTime.Now;
             string today = now.ToString("yyyyMMdd");
 
-            // 1) 단기예보: 하루 최저/최고, 강수확률, 하늘 상태
-            DateTime vb = now >= now.Date.AddHours(2).AddMinutes(15) ? now.Date.AddHours(2) : now.Date.AddDays(-1).AddHours(23);
+            // 1) 단기예보: 가장 최근 발표 시각 기준으로 하늘 상태, 강수확률, 최저/최고 조회
+            DateTime vb = LatestKmaBaseTime(now);
             var fc = KmaItems(Base + "getVilageFcst?serviceKey=" + k + "&pageNo=1&numOfRows=1000&dataType=JSON&base_date=" +
                               vb.ToString("yyyyMMdd") + "&base_time=" + vb.ToString("HHmm") + "&nx=" + nx + "&ny=" + ny);
             double tmn = double.NaN, tmx = double.NaN, tmpMin = double.MaxValue, tmpMax = double.MinValue, tmpNow = double.NaN;
@@ -476,6 +507,49 @@ namespace BaejeongFlip
                 if (cat == "SKY" && !double.IsNaN(v)) sky = (int)v;
                 if (cat == "PTY" && !double.IsNaN(v)) pty = (int)v;
                 if (cat == "TMP") tmpNow = v;
+            }
+
+            // 05시 이후 발표분에는 당일 TMN/TMX가 빠질 수 있으므로 캐시 또는 오늘 02시 발표분으로 보완
+            string dailyKey = today + "|" + nx + "|" + ny;
+            if (vb > now.Date.AddHours(2) && (double.IsNaN(tmn) || double.IsNaN(tmx)))
+            {
+                if (kmaDailyKey == dailyKey)
+                {
+                    if (double.IsNaN(tmn)) tmn = kmaDailyTmn;
+                    if (double.IsNaN(tmx)) tmx = kmaDailyTmx;
+                }
+                else
+                {
+                    try
+                    {
+                        var fc02 = KmaItems(Base + "getVilageFcst?serviceKey=" + k + "&pageNo=1&numOfRows=350&dataType=JSON&base_date=" +
+                                            today + "&base_time=0200&nx=" + nx + "&ny=" + ny);
+                        double tmn02 = double.NaN, tmx02 = double.NaN;
+                        foreach (var it in fc02)
+                        {
+                            if ((J(it, "fcstDate") as string) != today) continue;
+                            string cat = J(it, "category") as string;
+                            double v = Num(J(it, "fcstValue"), double.NaN);
+                            if (cat == "TMN") tmn02 = v;
+                            else if (cat == "TMX") tmx02 = v;
+                        }
+                        if (!double.IsNaN(tmn02) || !double.IsNaN(tmx02))
+                        {
+                            kmaDailyKey = dailyKey;
+                            kmaDailyTmn = tmn02;
+                            kmaDailyTmx = tmx02;
+                            if (double.IsNaN(tmn)) tmn = tmn02;
+                            if (double.IsNaN(tmx)) tmx = tmx02;
+                        }
+                    }
+                    catch { /* 보조 조회 실패 시 TMP min/max 사용 */ }
+                }
+            }
+            else if (!double.IsNaN(tmn) || !double.IsNaN(tmx))
+            {
+                kmaDailyKey = dailyKey;
+                kmaDailyTmn = tmn;
+                kmaDailyTmx = tmx;
             }
 
             // 2) 초단기실황: 현재 기온, 강수 형태 (매시 40분 이후 발표)

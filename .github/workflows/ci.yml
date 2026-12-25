@@ -1,0 +1,81 @@
+# 배정플립 PR 자동 검증
+# PR 이 main 에 올라올 때마다 버전 일치, 배치 파일 인코딩, .NET Framework 4(C# 5) 빌드, /selftest 를 확인합니다.
+name: 빌드 검사
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "installer/**"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 버전 일치 확인
+        run: |
+          V=$(sed -n 's/.*AssemblyInformationalVersion("\([^"]*\)").*/\1/p' src/AssemblyInfo.cs)
+          C=$(sed -n 's/.*Version = "\([^"]*\)".*/\1/p' src/Settings.cs | head -1)
+          if [ -z "$V" ] || [ "$V" != "$C" ]; then
+            echo "::error::버전이 서로 다릅니다: AssemblyInformationalVersion=$V, Settings.Version=$C"
+            exit 1
+          fi
+          echo "버전 확인 완료: $V"
+
+      - name: 배치 파일 인코딩 확인 (CP949)
+        shell: powershell
+        run: |
+          $cp949 = [System.Text.Encoding]::GetEncoding(949, [System.Text.EncoderFallback]::ExceptionFallback, [System.Text.DecoderFallback]::ExceptionFallback)
+          $files = Get-ChildItem -Path "installer" -Filter "*.bat"
+          if (-not $files) {
+            Write-Host "::error::No .bat files found in installer/"
+            exit 1
+          }
+          foreach ($file in $files) {
+            $data = [System.IO.File]::ReadAllBytes($file.FullName)
+            if ($data.Length -ge 3 -and $data[0] -eq 0xEF -and $data[1] -eq 0xBB -and $data[2] -eq 0xBF) {
+              Write-Host "::error::$($file.Name) contains UTF-8 BOM. Keep CP949 encoding."
+              exit 1
+            }
+            try {
+              $null = $cp949.GetString($data)
+            } catch {
+              Write-Host "::error::$($file.Name) CP949 decode failed: $($_.Exception.Message)"
+              exit 1
+            }
+            Write-Host "CP949 check passed: $($file.Name) ($($data.Length) bytes)"
+          }
+
+      - name: 빌드 (.NET Framework 4 컴파일러)
+        shell: cmd
+        run: |
+          if not exist release mkdir release
+          "%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:anycpu /codepage:65001 /r:System.Web.Extensions.dll /r:System.Security.dll /out:release\BaejeongFlip.scr src\*.cs
+
+      - name: 자체 시험 (/selftest)
+        shell: powershell
+        run: |
+          $psi = New-Object System.Diagnostics.ProcessStartInfo
+          $psi.FileName = (Resolve-Path "release\BaejeongFlip.scr").Path
+          $psi.Arguments = "/selftest"
+          $psi.UseShellExecute = $false
+          $p = [System.Diagnostics.Process]::Start($psi)
+          if (-not $p.WaitForExit(30000)) {
+            $p.Kill()
+            Write-Host "::error::selftest timed out (30s)"
+            exit 1
+          }
+          Write-Host "selftest exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }

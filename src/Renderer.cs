@@ -32,7 +32,7 @@ namespace BaejeongFlip
     }
 
     // ───────────────────────── 그리기 (WinForms와 분리) ─────────────────────────
-    partial class ClockRenderer
+    partial class ClockRenderer : IDisposable
     {
         static readonly Color Bg = Color.FromArgb(11, 12, 14);
         static readonly Color CardTop = Color.FromArgb(35, 36, 40);
@@ -55,6 +55,8 @@ namespace BaejeongFlip
 
         readonly FontFamily digitFamily, koFamily;
         readonly FontStyle digitStyle;
+        readonly bool ownsDigitFamily, ownsKoFamily;
+        bool disposed;
         readonly Dictionary<string, GraphicsPath> pathCache = new Dictionary<string, GraphicsPath>();
         readonly Dictionary<string, float> emCache = new Dictionary<string, float>();
 
@@ -63,7 +65,7 @@ namespace BaejeongFlip
         long driftStart = -100000;
         long lastDriftPick;
         const int DriftMs = 8000;
-        readonly Random rng = new Random();
+        readonly Random rng = new Random(Guid.NewGuid().GetHashCode());
 
         IPhotoShow photos;                    // 사진 배경 (BgMode == 1)
         bool inPhotoPanel;                    // 사진 위 작은 시계 판을 그리는 중 (보여 줄 정보를 따로 고른 값으로 씀)
@@ -82,14 +84,14 @@ namespace BaejeongFlip
             Role = role;
             if (cfg.BgMode == 1 && !string.IsNullOrEmpty(cfg.PhotoDir) && role != 1 && role != 3)
                 photos = PhotoFactory.Create(cfg);
-            digitFamily = PickFamily(out digitStyle,
+            digitFamily = PickFamily(out digitStyle, out ownsDigitFamily,
                 "Bahnschrift SemiBold Condensed", "Bahnschrift SemiBold SemiConden", "Bahnschrift Condensed",
                 "Bahnschrift", "Arial Narrow", "DejaVu Sans Condensed", "Arial");
             FontStyle dummy;
-            koFamily = PickFamily(out dummy, "Malgun Gothic", "맑은 고딕", "Noto Sans CJK KR", "Gulim", "Arial");
+            koFamily = PickFamily(out dummy, out ownsKoFamily, "Malgun Gothic", "맑은 고딕", "Noto Sans CJK KR", "Gulim", "Arial");
         }
 
-        static FontFamily PickFamily(out FontStyle style, params string[] names)
+        static FontFamily PickFamily(out FontStyle style, out bool owned, params string[] names)
         {
             foreach (var n in names)
             {
@@ -100,11 +102,13 @@ namespace BaejeongFlip
                     style = f.IsStyleAvailable(FontStyle.Bold) && (n == "Arial Narrow" || n == "Arial" || n.StartsWith("DejaVu"))
                         ? FontStyle.Bold : FontStyle.Regular;
                     if (!f.IsStyleAvailable(style)) style = FontStyle.Regular;
+                    owned = true;
                     return f;
                 }
                 catch { }
             }
             style = FontStyle.Bold;
+            owned = false;
             return FontFamily.GenericSansSerif;
         }
 
@@ -146,6 +150,23 @@ namespace BaejeongFlip
         public bool NavigatePhoto(int dir, long now) { return photos != null && photos.HasImage && photos.Navigate(dir, now); }
 
         public void DisposePhotos() { if (photos != null) { photos.Dispose(); photos = null; } }
+
+        void ClearPathCache()
+        {
+            foreach (var p in pathCache.Values) if (p != null) p.Dispose();
+            pathCache.Clear();
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            DisposePhotos();
+            ClearPathCache();
+            emCache.Clear();
+            if (ownsDigitFamily && digitFamily != null) digitFamily.Dispose();
+            if (ownsKoFamily && koFamily != null) koFamily.Dispose();
+        }
 
         public bool NeedsFrames(long now)
         {
@@ -214,7 +235,6 @@ namespace BaejeongFlip
                 m.Translate(-(b.X + b.Width / 2f), -(refB.Y + refB.Height / 2f));
                 p.Transform(m);
             }
-            if (pathCache.Count > 1500) pathCache.Clear();   // 그리는 중인 경로가 있을 수 있어 Dispose 하지 않음
             pathCache[ck] = p;
             return p;
         }
